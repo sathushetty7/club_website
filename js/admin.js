@@ -17,17 +17,30 @@ let eventsSortAsc = true;
 
 document.addEventListener('DOMContentLoaded', async () => {
   // 1. Enforce Strict Admin RBAC Guard
-  currentAdmin = await Auth.requireAdmin();
-  if (!currentAdmin) return;
-  document.body.style.visibility = 'visible';
+  try {
+    currentAdmin = await Auth.requireAdmin();
+    if (!currentAdmin) return;
+  } catch (err) {
+    console.error('Admin Auth guard error:', err);
+    window.location.href = 'login.html';
+    return;
+  }
 
   // 2. Setup navigation and listeners
-  setupKinobiNavigation();
-  setupGlobalClickDismissal();
-  checkDbConnectionStatus();
+  try {
+    setupKinobiNavigation();
+    setupGlobalClickDismissal();
+    checkDbConnectionStatus();
+  } catch (err) {
+    console.warn('Navigation setup warning:', err);
+  }
 
   // 3. Load default view (Featured Club Events)
-  switchKinobiTab('events');
+  try {
+    switchKinobiTab('events');
+  } catch (err) {
+    console.warn('Default tab load warning:', err);
+  }
 });
 
 /**
