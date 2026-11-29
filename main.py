@@ -10,6 +10,7 @@ import uuid
 import sqlite3
 import hashlib
 import shutil
+import tempfile
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 
@@ -31,9 +32,30 @@ load_dotenv()
 SECRET_KEY = os.environ.get("SECRET_KEY", os.environ.get("JWT_SECRET", "analytix-secret-key-2026-2027-super-secure"))
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
-DB_FILE = os.path.join(os.path.dirname(__file__), "analytix.db")
-UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "assets", "uploads")
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+if IS_VERCEL:
+    # Vercel Serverless environment: filesystem is read-only except /tmp
+    TMP_DIR = tempfile.gettempdir() or "/tmp"
+    UPLOAD_DIR = os.path.join(TMP_DIR, "uploads")
+    DB_FILE = os.path.join(TMP_DIR, "analytix.db")
+    
+    # Copy seed database from deployment package to writable /tmp
+    SRC_DB = os.path.join(os.path.dirname(__file__), "analytix.db")
+    if os.path.exists(SRC_DB) and not os.path.exists(DB_FILE):
+        try:
+            shutil.copy2(SRC_DB, DB_FILE)
+            print("[Vercel] Successfully copied analytix.db to /tmp")
+        except Exception as e:
+            print(f"[Vercel] Warning copying DB to /tmp: {e}")
+else:
+    DB_FILE = os.path.join(os.path.dirname(__file__), "analytix.db")
+    UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "assets", "uploads")
+
+try:
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+except Exception:
+    pass
 
 # Supabase Production Cloud Database Configuration
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
@@ -1194,6 +1216,7 @@ def api_get_teams():
                 teams["tech"].append(u)
         return teams
 
+@app.get("/api/leaderboard")
 @app.get("/api/members/leaderboard")
 def api_get_leaderboard():
     with get_db() as conn:

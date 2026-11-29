@@ -1,5 +1,6 @@
 import sys
 import os
+import traceback
 
 # Add repository root to Python path so Vercel can locate main.py
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,8 +21,8 @@ class VercelPathFixerMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             current_path = scope.get("path", "")
-            # If Vercel rewrote the path to /api/index.py or /api/index:
-            if current_path in ["/api/index.py", "/api/index", "/api/index/", "/api/"]:
+            # If Vercel rewrote the path to /api/index.py or prefixed it:
+            if current_path.startswith("/api/index.py") or current_path in ["/api/index", "/api/index/", "/api/"]:
                 headers = dict(scope.get("headers", []))
                 raw_path = (
                     headers.get(b"x-matched-path")
@@ -34,7 +35,11 @@ class VercelPathFixerMiddleware:
                     clean_path = raw_path.split("?")[0]
                     scope["path"] = clean_path
                     scope["raw_path"] = clean_path.encode("utf-8")
-                    
-        await self.app(scope, receive, send)
+
+        try:
+            await self.app(scope, receive, send)
+        except Exception as e:
+            traceback.print_exc()
+            raise e
 
 app = VercelPathFixerMiddleware(fastapi_app)
