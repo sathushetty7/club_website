@@ -332,16 +332,16 @@ def init_db():
 
             conn.commit()
 
-        # Always verify admin email, password and profile photo match user requirement
+        # Always verify admin email, role, password and profile photo match user requirement
         admin_pwd = hash_password("Analytix@2026")
         cursor.execute("""
             UPDATE users 
-            SET email = ?, 
+            SET role = 'admin',
                 password_hash = ?, 
                 full_name = 'sathwik shetty', 
                 profile_photo = 'assets/uploads/sathwik_avatar.jpg' 
-            WHERE role = 'admin'
-        """, ("analytix63@gmail.com", admin_pwd))
+            WHERE email = 'analytix63@gmail.com'
+        """, (admin_pwd,))
         conn.commit()
 
 init_db()
