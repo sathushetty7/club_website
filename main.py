@@ -1554,6 +1554,17 @@ def serve_html(filename: str):
             return FileResponse(c)
     raise HTTPException(status_code=404, detail="Page not found")
 
+@app.api_route("/api/index.py", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+async def debug_vercel_request(request: Request):
+    headers_dict = {k: v for k, v in request.headers.items()}
+    return JSONResponse(content={
+        "url": str(request.url),
+        "path": request.url.path,
+        "query_params": dict(request.query_params),
+        "headers": headers_dict,
+        "scope_path": request.scope.get("path")
+    })
+
 @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
 async def catch_all_handler(request: Request, full_path: str):
     raise HTTPException(status_code=404, detail=f"Path '/{full_path}' not found")
