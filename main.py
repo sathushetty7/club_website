@@ -14,7 +14,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 
-from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File, Form, Query, status
+from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File, Form, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
@@ -1553,6 +1553,20 @@ def serve_html(filename: str):
         if os.path.exists(c) and os.path.isfile(c):
             return FileResponse(c)
     raise HTTPException(status_code=404, detail="Page not found")
+
+@app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+async def catch_all_debug(request: Request, full_path: str):
+    return JSONResponse(
+        status_code=404,
+        content={
+            "detail": "Route not matched in FastAPI",
+            "full_path": full_path,
+            "url_path": request.url.path,
+            "scope_path": request.scope.get("path"),
+            "x_matched_path": request.headers.get("x-matched-path"),
+            "x_forwarded_uri": request.headers.get("x-forwarded-uri")
+        }
+    )
 
 if __name__ == "__main__":
     import uvicorn
