@@ -1545,11 +1545,13 @@ if os.path.exists("assets"):
 def serve_index():
     return FileResponse("index.html")
 
+@app.get("/{filename}")
 @app.get("/{filename}.html")
 def serve_html(filename: str):
-    fpath = f"{filename}.html"
-    if os.path.exists(fpath):
-        return FileResponse(fpath)
+    candidates = [f"{filename}.html", filename]
+    for c in candidates:
+        if os.path.exists(c) and os.path.isfile(c):
+            return FileResponse(c)
     raise HTTPException(status_code=404, detail="Page not found")
 
 if __name__ == "__main__":
