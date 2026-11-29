@@ -1,6 +1,7 @@
 import sys
 import os
 import traceback
+import urllib.parse
 
 # Add repository root to Python path so Vercel can locate main.py
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,37 +22,36 @@ class VercelPathFixerMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             current_path = scope.get("path", "")
-            headers = dict(scope.get("headers", []))
+            query_string = scope.get("query_string", b"").decode("utf-8", errors="ignore")
+            query_params = urllib.parse.parse_qs(query_string)
 
-            # 1. Check if Vercel provided the original matched path
-            raw_path = (
-                headers.get(b"x-matched-path")
-                or headers.get(b"x-forwarded-uri")
-                or headers.get(b"x-vercel-matched-path")
-                or headers.get(b"x-real-origin-path")
-                or b""
-            ).decode("utf-8", errors="ignore").split("?")[0]
+            # 1. Check if Vercel passed the original route via _route rewrite parameter
+            if "_route" in query_params and query_params["_route"]:
+                target = query_params["_route"][0].split("?")[0]
+                # Clean _route from query string so endpoints don't see it
+                remaining_params = {k: v for k, v in query_params.items() if k != "_route"}
+                clean_query = urllib.parse.urlencode(remaining_params, doseq=True)
+                scope["query_string"] = clean_query.encode("utf-8")
+                scope["path"] = target
+                scope["raw_path"] = target.encode("utf-8")
+            elif current_path.startswith("/api/index.py"):
+                # 2. Check if headers provided matched path
+                headers = dict(scope.get("headers", []))
+                raw_path = (
+                    headers.get(b"x-matched-path")
+                    or headers.get(b"x-forwarded-uri")
+                    or headers.get(b"x-vercel-matched-path")
+                    or headers.get(b"x-real-origin-path")
+                    or b""
+                ).decode("utf-8", errors="ignore").split("?")[0]
 
-            target = raw_path if (raw_path and raw_path.startswith("/api")) else current_path
-
-            # 2. Strip /api/index.py prefix if Vercel routed to function filename
-            if target.startswith("/api/index.py/"):
-                target = "/api" + target[len("/api/index.py"):]
-            elif target in ["/api/index.py", "/api/index", "/api/index/"]:
-                target = "/api"
-
-            # 3. Ensure API endpoints keep their /api prefix if stripped
-            known_api_roots = [
-                "/stats", "/events", "/hackathons", "/announcements",
-                "/leaderboard", "/members", "/registrations", "/admin", "/auth"
-            ]
-            for root in known_api_roots:
-                if target == root or target.startswith(f"{root}/"):
-                    target = f"/api{target}"
-                    break
-
-            scope["path"] = target
-            scope["raw_path"] = target.encode("utf-8")
+                if raw_path and raw_path.startswith("/api"):
+                    scope["path"] = raw_path
+                    scope["raw_path"] = raw_path.encode("utf-8")
+                elif current_path.startswith("/api/index.py/"):
+                    target = "/api" + current_path[len("/api/index.py"):]
+                    scope["path"] = target
+                    scope["raw_path"] = target.encode("utf-8")
 
         try:
             await self.app(scope, receive, send)
