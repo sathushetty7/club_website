@@ -11,6 +11,7 @@ import sqlite3
 import hashlib
 import shutil
 import tempfile
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 
@@ -85,6 +86,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def vercel_route_rewrite_middleware(request: Request, call_next):
+    if request.url.path == "/api/index.py":
+        route = request.query_params.get("_route")
+        if not route and "path" in request.query_params:
+            route = f"/api/{request.query_params['path']}"
+        if route:
+            request.scope["path"] = route
+            request.scope["raw_path"] = route.encode("utf-8")
+            params = [(k, v) for k, v in request.query_params.multi_items() if k not in ("_route", "path")]
+            clean_qs = urllib.parse.urlencode(params)
+            request.scope["query_string"] = clean_qs.encode("utf-8")
+    return await call_next(request)
 
 @app.middleware("http")
 async def add_no_cache_headers(request, call_next):
@@ -1553,17 +1568,6 @@ def serve_html(filename: str):
         if os.path.exists(c) and os.path.isfile(c):
             return FileResponse(c)
     raise HTTPException(status_code=404, detail="Page not found")
-
-@app.api_route("/api/index.py", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
-async def debug_vercel_request(request: Request):
-    headers_dict = {k: v for k, v in request.headers.items()}
-    return JSONResponse(content={
-        "url": str(request.url),
-        "path": request.url.path,
-        "query_params": dict(request.query_params),
-        "headers": headers_dict,
-        "scope_path": request.scope.get("path")
-    })
 
 @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
 async def catch_all_handler(request: Request, full_path: str):
