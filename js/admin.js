@@ -355,6 +355,8 @@ async function editEvent(eventId) {
     document.getElementById('event-capacity').value = ev.capacity || 0;
     document.getElementById('event-status').value = ev.status || 'published';
     document.getElementById('event-poster-url').value = ev.poster_url || '';
+    const regLinkInput = document.getElementById('event-registration-link');
+    if (regLinkInput) regLinkInput.value = ev.registration_link || '';
 
     const toLocalInput = (iso) => {
       const d = new Date(iso);
@@ -410,6 +412,7 @@ async function handleEventFormSubmit(e) {
     status: document.getElementById('event-status').value,
     category: document.getElementById('event-category').value.trim() || 'Analytix Core',
     capacity: parseInt(document.getElementById('event-capacity').value || '0', 10),
+    registration_link: (document.getElementById('event-registration-link')?.value || '').trim(),
     poster_url: posterUrl
   };
 

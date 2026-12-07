@@ -129,6 +129,7 @@ async function loadMemberDashboard() {
           const cleanTitle = API.escapeHtml(ev.title);
           const cleanVenue = API.escapeHtml(ev.venue);
           const posterUrl = ev.poster_url || 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=400';
+          const extRegUrl = API.sanitizeUrl(ev.registration_link);
 
           return `
             <div class="event-card" style="box-shadow: none; border: 1px solid var(--line);">
@@ -145,9 +146,12 @@ async function loadMemberDashboard() {
                 </div>
                 <h4 style="font-size: 1.05rem; margin-bottom: 12px; color: #F7F5FF;">${cleanTitle}</h4>
                 <div class="event-footer" style="padding-top: 10px;">
-                  ${ev.is_registered
-              ? `<span class="status-pill status-approved">Registered (${API.escapeHtml(ev.my_registration_status || 'approved')})</span>`
-              : `<button onclick="registerForEvent('${ev.id}')" class="btn btn-primary btn-sm">Register</button>`
+                  ${extRegUrl
+              ? `<a href="${extRegUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Register Now ↗</a>`
+              : (ev.is_registered
+                ? `<span class="status-pill status-approved">Registered (${API.escapeHtml(ev.my_registration_status || 'approved')})</span>`
+                : `<button onclick="registerForEvent('${ev.id}')" class="btn btn-primary btn-sm">Register</button>`
+              )
             }
                 </div>
               </div>
@@ -212,6 +216,7 @@ async function loadMemberEvents() {
       const cleanVenue = API.escapeHtml(ev.venue);
       const cleanInstructions = API.escapeHtml(ev.instructions || '');
       const posterUrl = ev.poster_url || 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600';
+      const extRegUrl = API.sanitizeUrl(ev.registration_link);
       const isLive = API.isEventActiveForFrontPage(ev);
 
       return `
@@ -237,9 +242,12 @@ async function loadMemberEvents() {
           ? (ev.is_registered
             ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered</span>`
             : `<span class="status-pill">Completed</span>`)
-          : (ev.is_registered
-            ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered (${API.escapeHtml(ev.my_registration_status || 'approved')})</span>`
-            : `<button onclick="registerForEvent('${ev.id}')" class="btn btn-primary btn-sm">Register Now</button>`
+          : (extRegUrl
+            ? `<a href="${extRegUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Register Now ↗</a>`
+            : (ev.is_registered
+              ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered (${API.escapeHtml(ev.my_registration_status || 'approved')})</span>`
+              : `<button onclick="registerForEvent('${ev.id}')" class="btn btn-primary btn-sm">Register Now</button>`
+            )
           )
         }
             </div>

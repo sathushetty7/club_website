@@ -6,6 +6,7 @@ CRUD operations, activity feeds, and file uploads.
 """
 
 import os
+import re
 import uuid
 import sqlite3
 import hashlib
@@ -370,6 +371,7 @@ class EventCreate(BaseModel):
     poster_url: Optional[str] = ""
     category: Optional[str] = "Analytix Core"
     capacity: Optional[int] = 0
+    registration_link: Optional[str] = ""
 
 class EventUpdate(BaseModel):
     title: Optional[str] = None
@@ -382,6 +384,25 @@ class EventUpdate(BaseModel):
     poster_url: Optional[str] = None
     category: Optional[str] = None
     capacity: Optional[int] = None
+    registration_link: Optional[str] = None
+
+_REG_URL_RE = re.compile(r"(?:\|\s*)?Registration Link:\s*(https?://[^\s|]+)", re.IGNORECASE)
+
+def _merge_event_instructions(instructions: Optional[str], registration_link: Optional[str]) -> str:
+    clean_instr = _REG_URL_RE.sub("", instructions or "").strip(" |").strip()
+    reg_url = (registration_link or "").strip()
+    if reg_url:
+        return f"{clean_instr} | Registration Link: {reg_url}".lstrip(" |")
+    return clean_instr
+
+def _enrich_event_record(ev: dict) -> dict:
+    if not isinstance(ev, dict):
+        return ev
+    instr = ev.get("instructions") or ""
+    m = _REG_URL_RE.search(instr)
+    ev["registration_link"] = ev.get("registration_link") or (m.group(1).strip() if m else "")
+    ev["instructions"] = _REG_URL_RE.sub("", instr).strip(" |").strip()
+    return ev
 
 class HackathonCreate(BaseModel):
     title: str
@@ -978,6 +999,7 @@ def api_get_events(authorization: Optional[str] = Header(None)):
                 ev["is_registered"] = eid in my_regs
                 if eid in my_regs:
                     ev["my_registration_status"] = my_regs[eid]
+                _enrich_event_record(ev)
             return events
 
     with get_db() as conn:
@@ -999,6 +1021,7 @@ def api_get_events(authorization: Optional[str] = Header(None)):
             ev["is_registered"] = eid in my_regs
             if eid in my_regs:
                 ev["my_registration_status"] = my_regs[eid]
+            _enrich_event_record(ev)
         return rows
 
 @app.get("/api/events/{event_id}")
@@ -1008,7 +1031,7 @@ def api_get_event(event_id: str):
         if ev:
             cnt = supadb.count("event_registrations", {"event_id": f"eq.{event_id}"})
             ev["registrations_count"] = cnt or 0
-            return ev
+            return _enrich_event_record(ev)
 
     with get_db() as conn:
         c = conn.cursor()
@@ -1021,12 +1044,13 @@ def api_get_event(event_id: str):
         row = c.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Event not found")
-        return dict(row)
+        return _enrich_event_record(dict(row))
 
 @app.post("/api/events")
 def api_create_event(event: EventCreate, admin: dict = Depends(get_current_admin)):
     eid = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
+    merged_instructions = _merge_event_instructions(event.instructions, event.registration_link)
     row_data = {
         "id": eid,
         "title": event.title,
@@ -1034,7 +1058,7 @@ def api_create_event(event: EventCreate, admin: dict = Depends(get_current_admin
         "venue": event.venue,
         "event_date": event.event_date,
         "registration_deadline": event.registration_deadline,
-        "instructions": event.instructions or "",
+        "instructions": merged_instructions,
         "status": event.status or "published",
         "poster_url": event.poster_url or "",
         "category": event.category or "Analytix Core",
@@ -1050,7 +1074,7 @@ def api_create_event(event: EventCreate, admin: dict = Depends(get_current_admin
         c.execute("""
             INSERT INTO events (id, title, description, venue, event_date, registration_deadline, instructions, status, poster_url, category, capacity, created_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (eid, event.title, event.description, event.venue, event.event_date, event.registration_deadline, event.instructions, event.status or 'published', event.poster_url, event.category or 'Analytix Core', event.capacity or 0, admin["id"], now))
+        """, (eid, event.title, event.description, event.venue, event.event_date, event.registration_deadline, merged_instructions, event.status or 'published', event.poster_url, event.category or 'Analytix Core', event.capacity or 0, admin["id"], now))
         log_activity(conn, "event", f"Created event '{event.title}' scheduled for {event.event_date[:10]}", admin["id"])
         conn.commit()
         return {"id": eid, "message": "Event created and published successfully"}
@@ -1058,9 +1082,15 @@ def api_create_event(event: EventCreate, admin: dict = Depends(get_current_admin
 @app.put("/api/events/{event_id}")
 def api_update_event(event_id: str, event: EventUpdate, admin: dict = Depends(get_current_admin)):
     patch_data = {k: v for k, v in event.dict(exclude_unset=True).items() if v is not None}
+    has_reg_link = "registration_link" in patch_data
+    reg_link_val = patch_data.pop("registration_link", None)
+
     if supadb.is_ready():
         existing = supadb.select_one("events", {"id": f"eq.{event_id}"})
         if existing:
+            if has_reg_link:
+                base_instr = patch_data.get("instructions", existing.get("instructions", ""))
+                patch_data["instructions"] = _merge_event_instructions(base_instr, reg_link_val)
             if patch_data:
                 supadb.update("events", {"id": f"eq.{event_id}"}, patch_data)
             with get_db() as conn:
@@ -1080,9 +1110,13 @@ def api_update_event(event_id: str, event: EventUpdate, admin: dict = Depends(ge
         if not row:
             raise HTTPException(status_code=404, detail="Event not found")
 
+        if has_reg_link:
+            base_instr = patch_data.get("instructions", row["instructions"] or "")
+            patch_data["instructions"] = _merge_event_instructions(base_instr, reg_link_val)
+
         updates = []
         params = []
-        for field, value in event.dict(exclude_unset=True).items():
+        for field, value in patch_data.items():
             updates.append(f"{field} = ?")
             params.append(value)
 
@@ -1812,6 +1846,7 @@ def api_member_overview(user: dict = Depends(get_current_user)):
                 ev["is_registered"] = ev.get("id") in reg_map
                 if ev["is_registered"]:
                     ev["my_registration_status"] = reg_map[ev["id"]]
+                _enrich_event_record(ev)
             latest_anns = supadb.select("announcements", {
                 "select": "*",
                 "status": "eq.published",
@@ -1853,6 +1888,7 @@ def api_member_overview(user: dict = Depends(get_current_user)):
             ev["is_registered"] = ev["id"] in reg_map
             if ev["is_registered"]:
                 ev["my_registration_status"] = reg_map[ev["id"]]
+            _enrich_event_record(ev)
 
         c.execute("SELECT * FROM announcements WHERE status = 'published' ORDER BY created_at DESC LIMIT 3")
         latest_anns = [dict(r) for r in c.fetchall()]
