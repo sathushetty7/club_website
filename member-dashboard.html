@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -84,10 +84,10 @@
           <h1 class="topbar-title" id="dashboard-title">Member Dashboard</h1>
         </div>
         <div class="topbar-actions">
-          <span class="skill-pill" style="background: #eef2ff; color: var(--primary); font-weight: 700;">
+          <span class="skill-pill">
             Team: <span class="user-display-team">Tech</span>
           </span>
-          <a href="index.html" class="btn btn-secondary btn-sm" target="_blank">Club Home ↗</a>
+          <a href="index.html" class="btn btn-secondary btn-sm">Club Home ↗</a>
         </div>
       </header>
 
@@ -96,18 +96,18 @@
         <!-- 1. DASHBOARD OVERVIEW SECTION -->
         <section class="content-section active" id="section-overview">
           <!-- Welcome Banner -->
-          <div style="background: linear-gradient(135deg, var(--dark-bg) 0%, #312e81 100%); color: white; padding: 28px 32px; border-radius: var(--radius-lg); margin-bottom: 28px; box-shadow: var(--shadow-md);">
+          <div class="member-welcome-banner">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
               <div>
-                <h2 style="font-size: 1.8rem; font-weight: 800; margin-bottom: 6px;">
+                <h2 style="font-size: 1.8rem; font-weight: 800; margin-bottom: 6px; color: #F7F5FF;">
                   Welcome, <span id="member-welcome-name">Member</span>! 👋
                 </h2>
-                <p style="color: #cbd5e1; font-size: 0.95rem;">
+                <p style="color: var(--text-secondary); font-size: 0.95rem;">
                   Track your registrations, participate in events, and earn activity points for the club leaderboard.
                 </p>
               </div>
               <div>
-                <a href="events.html" class="btn btn-primary" style="background-color: var(--secondary);">Explore Events</a>
+                <a href="events.html" class="btn btn-primary">Explore Events →</a>
               </div>
             </div>
           </div>
@@ -258,7 +258,7 @@
             <div class="panel-header">
               <h3 class="panel-title">My Profile</h3>
               <div class="profile-badges-row">
-                <span class="skill-pill" id="member-badge-role" style="background: #e0e7ff; color: var(--primary); font-weight: 700;">MEMBER</span>
+                <span class="skill-pill" id="member-badge-role">MEMBER</span>
                 <span class="skill-pill" id="member-badge-team">TEAM: NONE</span>
                 <span class="points-pill" id="member-badge-points">0 pts</span>
               </div>

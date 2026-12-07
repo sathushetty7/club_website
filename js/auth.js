@@ -49,8 +49,8 @@ const Auth = {
       API.toast('Registration successful! Welcome to Analytix Club.', 'success');
 
       setTimeout(() => {
-        // Members always redirect to member dashboard
-        window.location.href = 'member-dashboard.html';
+        // Redirect newly registered members directly to the main Cosmic Galaxy portal (logged in)
+        window.location.href = 'index.html';
       }, 600);
 
       return response;

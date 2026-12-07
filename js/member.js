@@ -346,18 +346,20 @@ async function loadMyRegistrations() {
 
   try {
     const data = await API.get('/api/registrations/my');
+    const eventRegs = Array.isArray(data) ? data : (data.events || []);
+    const hackRegs = Array.isArray(data) ? [] : (data.hackathons || []);
 
     // Events
     if (eventTable) {
-      if (!data.events.length) {
+      if (!eventRegs.length) {
         eventTable.innerHTML = `<tr><td colspan="4" class="text-center" style="padding: 24px;">You haven't registered for any events yet.</td></tr>`;
       } else {
-        eventTable.innerHTML = data.events.map(r => `
+        eventTable.innerHTML = eventRegs.map(r => `
           <tr>
-            <td><strong>${r.event ? API.escapeHtml(r.event.title) : 'Event'}</strong></td>
-            <td>${r.event ? API.formatDateTime(r.event.event_date) : 'N/A'}</td>
-            <td>${API.formatDate(r.registered_at)}</td>
-            <td><span class="status-pill status-${API.escapeHtml(r.status)}">${API.escapeHtml(r.status)}</span></td>
+            <td><strong>${API.escapeHtml((r.event && r.event.title) || r.title || 'Event')}</strong></td>
+            <td>${API.formatDateTime((r.event && r.event.event_date) || r.event_date)}</td>
+            <td>${API.formatDate(r.registered_at || r.created_at)}</td>
+            <td><span class="status-pill status-${API.escapeHtml(r.status || 'approved')}">${API.escapeHtml(r.status || 'approved')}</span></td>
           </tr>
         `).join('');
       }
@@ -365,15 +367,15 @@ async function loadMyRegistrations() {
 
     // Hackathons
     if (hackTable) {
-      if (!data.hackathons.length) {
+      if (!hackRegs.length) {
         hackTable.innerHTML = `<tr><td colspan="4" class="text-center" style="padding: 24px;">You haven't applied for any hackathons yet.</td></tr>`;
       } else {
-        hackTable.innerHTML = data.hackathons.map(h => `
+        hackTable.innerHTML = hackRegs.map(h => `
           <tr>
-            <td><strong>${h.hackathon ? API.escapeHtml(h.hackathon.title) : 'Hackathon'}</strong></td>
+            <td><strong>${API.escapeHtml((h.hackathon && h.hackathon.title) || h.title || 'Hackathon')}</strong></td>
             <td>${API.escapeHtml(h.team_name || 'Individual')}</td>
-            <td>${API.formatDate(h.registered_at)}</td>
-            <td><span class="status-pill status-approved">${API.escapeHtml(h.status)}</span></td>
+            <td>${API.formatDate(h.registered_at || h.created_at)}</td>
+            <td><span class="status-pill status-approved">${API.escapeHtml(h.status || 'approved')}</span></td>
           </tr>
         `).join('');
       }
@@ -403,28 +405,30 @@ async function loadMemberLeaderboard() {
       const cleanName = API.escapeHtml(item.full_name);
       const cleanTeam = API.escapeHtml(item.team || 'None');
       const cleanInitial = (item.full_name || 'U').charAt(0).toUpperCase();
+      const photo = API.sanitizeUrl(item.avatar || item.profile_photo);
+      const pts = item.points !== undefined ? item.points : (item.total_points || 0);
 
       return `
         <tr style="${item.member_id === currentMember.id ? 'background-color: var(--accent-soft);' : ''}">
           <td>
-            <strong style="font-size: 1.1rem; color: ${item.rank === 1 ? '#d97706' : item.rank === 2 ? '#64748b' : item.rank === 3 ? '#b45309' : '#0f172a'};">
+            <strong style="font-size: 1.1rem; color: ${item.rank === 1 ? '#fbbf24' : item.rank === 2 ? '#cbd5e1' : item.rank === 3 ? '#d97706' : '#f8fafc'};">
               #${item.rank}
             </strong>
           </td>
           <td>
             <div style="display: flex; align-items: center; gap: 10px;">
               <div class="user-avatar" style="width: 32px; height: 32px; font-size: 0.8rem;">
-                ${item.profile_photo ? `<img src="${item.profile_photo}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" onerror="this.onerror=null;this.textContent='${cleanInitial}';">` : cleanInitial}
+                ${photo ? `<img src="${photo}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" onerror="this.onerror=null;this.parentElement.textContent='${cleanInitial}';">` : cleanInitial}
               </div>
               <div>
                 <strong>${cleanName}</strong>
-                ${item.member_id === currentMember.id ? `<span class="skill-pill" style="margin-left: 6px; background: #bbf7d0; color: #166534;">You</span>` : ''}
+                ${item.member_id === currentMember.id ? `<span class="skill-pill" style="margin-left: 6px;">You</span>` : ''}
               </div>
             </div>
           </td>
           <td><span class="skill-pill">${cleanTeam}</span></td>
-          <td><span class="points-pill">⭐ ${item.total_points}</span></td>
-          <td>${item.activities_count} activities</td>
+          <td><span class="points-pill">⭐ ${pts}</span></td>
+          <td>${API.escapeHtml(item.department || 'Analytix Member')}</td>
         </tr>
       `;
     }).join('');
