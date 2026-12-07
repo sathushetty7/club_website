@@ -85,21 +85,24 @@ class SupabaseRestDB:
     ) -> Optional[List[Dict[str, Any]]]:
         if not self.is_ready():
             return None
-        try:
-            resp = self.session.get(
-                self._endpoint(table),
-                headers=self._headers(),
-                params=params or {"select": "*"},
-                timeout=6,
-            )
-            if resp.status_code == 200:
-                return resp.json()
-            if resp.status_code == 540:
-                self._cache = {"checked_at": time.time(), "status": "paused", "detail": resp.text}
-            return None
-        except Exception:
-            self.invalidate_cache()
-            return None
+        for attempt in range(2):
+            try:
+                resp = self.session.get(
+                    self._endpoint(table),
+                    headers=self._headers(),
+                    params=params or {"select": "*"},
+                    timeout=6,
+                )
+                if resp.status_code == 200:
+                    return resp.json()
+                if resp.status_code == 540:
+                    self._cache = {"checked_at": time.time(), "status": "paused", "detail": resp.text}
+                return None
+            except Exception:
+                if attempt == 0:
+                    continue
+                self.invalidate_cache()
+                return None
 
     def select_one(
         self,

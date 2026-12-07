@@ -6,6 +6,21 @@
  */
 
 let currentMember = null;
+let activeMemberTab = 'overview';
+let lastMemberSyncAt = 0;
+
+function refreshActiveMemberTab(force = false) {
+  const now = Date.now();
+  if (!force && now - lastMemberSyncAt < 4000) return;
+  lastMemberSyncAt = now;
+
+  if (activeMemberTab === 'overview') loadMemberDashboard();
+  else if (activeMemberTab === 'events') loadMemberEvents();
+  else if (activeMemberTab === 'hackathons') loadMemberHackathons();
+  else if (activeMemberTab === 'announcements') loadMemberAnnouncements();
+  else if (activeMemberTab === 'registrations') loadMyRegistrations();
+  else if (activeMemberTab === 'leaderboard') loadMemberLeaderboard();
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
   currentMember = await Auth.requireAuth();
@@ -13,6 +28,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   setupMemberNavigation();
   loadMemberDashboard();
+  lastMemberSyncAt = Date.now();
+
+  // Live sync whenever admin updates events, hackathons, announcements, or points
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshActiveMemberTab(true);
+  });
+  window.addEventListener('focus', () => refreshActiveMemberTab(false));
+  setInterval(() => {
+    if (!document.hidden && activeMemberTab !== 'profile') {
+      refreshActiveMemberTab(true);
+    }
+  }, 15000);
 
   // Mobile sidebar toggle
   const toggleBtn = document.getElementById('sidebar-toggle');
@@ -36,6 +63,8 @@ function setupMemberNavigation() {
 }
 
 function switchMemberTab(tabName) {
+  activeMemberTab = tabName;
+  lastMemberSyncAt = Date.now();
   document.querySelectorAll('.sidebar-link').forEach(l => l.classList.remove('active'));
   const activeLink = document.querySelector(`.sidebar-link[data-tab="${tabName}"]`);
   if (activeLink) activeLink.classList.add('active');
@@ -92,16 +121,17 @@ async function loadMemberDashboard() {
     // Upcoming events preview
     const eventsContainer = document.getElementById('member-upcoming-events');
     if (eventsContainer) {
-      if (!data.upcoming_events || !data.upcoming_events.length) {
-        eventsContainer.innerHTML = `<p style="color: #64748b; padding: 12px 0;">No upcoming club events scheduled right now. Check back soon!</p>`;
+      const upcomingEvents = (data.upcoming_events || []).filter(ev => ev.status !== 'draft');
+      if (!upcomingEvents.length) {
+        eventsContainer.innerHTML = `<p style="color: var(--muted); padding: 12px 0;">No upcoming club events scheduled right now. Check back soon!</p>`;
       } else {
-        eventsContainer.innerHTML = data.upcoming_events.map(ev => {
+        eventsContainer.innerHTML = upcomingEvents.map(ev => {
           const cleanTitle = API.escapeHtml(ev.title);
           const cleanVenue = API.escapeHtml(ev.venue);
           const posterUrl = ev.poster_url || 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=400';
 
           return `
-            <div class="event-card" style="box-shadow: none; border: 1px solid #e2e8f0;">
+            <div class="event-card" style="box-shadow: none; border: 1px solid var(--line);">
               <div class="event-poster-wrapper" style="height: 120px;">
                 <img src="${posterUrl}" 
                      class="event-poster" 
@@ -113,10 +143,10 @@ async function loadMemberDashboard() {
                   <span>📅 ${API.formatDate(ev.event_date)}</span>
                   <span>📍 ${cleanVenue}</span>
                 </div>
-                <h4 style="font-size: 1.05rem; margin-bottom: 12px;">${cleanTitle}</h4>
+                <h4 style="font-size: 1.05rem; margin-bottom: 12px; color: #F7F5FF;">${cleanTitle}</h4>
                 <div class="event-footer" style="padding-top: 10px;">
                   ${ev.is_registered
-              ? `<span class="status-pill status-approved">Registered (${API.escapeHtml(ev.my_registration_status || 'pending')})</span>`
+              ? `<span class="status-pill status-approved">Registered (${API.escapeHtml(ev.my_registration_status || 'approved')})</span>`
               : `<button onclick="registerForEvent('${ev.id}')" class="btn btn-primary btn-sm">Register</button>`
             }
                 </div>
@@ -130,18 +160,19 @@ async function loadMemberDashboard() {
     // Latest Announcements preview
     const noticesContainer = document.getElementById('member-latest-notices');
     if (noticesContainer) {
-      if (!data.latest_announcements || !data.latest_announcements.length) {
-        noticesContainer.innerHTML = `<p style="color: #64748b; padding: 12px 0;">No new notices.</p>`;
+      const latestNotices = (data.latest_announcements || []).filter(a => a.status !== 'draft');
+      if (!latestNotices.length) {
+        noticesContainer.innerHTML = `<p style="color: var(--muted); padding: 12px 0;">No new notices.</p>`;
       } else {
-        noticesContainer.innerHTML = data.latest_announcements.map(a => `
+        noticesContainer.innerHTML = latestNotices.map(a => `
           <div class="announcement-card" style="padding: 16px; margin-bottom: 12px; box-shadow: none;">
             <div class="announcement-icon" style="width: 38px; height: 38px; font-size: 1.1rem;">📢</div>
             <div class="announcement-body">
               <div class="announcement-header">
-                <strong style="font-size: 0.98rem;">${API.escapeHtml(a.title)}</strong>
+                <strong style="font-size: 0.98rem; color: #F7F5FF;">${API.escapeHtml(a.title)}</strong>
                 <span class="announcement-time">${API.formatDate(a.created_at)}</span>
               </div>
-              <p style="font-size: 0.88rem; color: #64748b; margin-top: 4px;">${API.escapeHtml(a.description)}</p>
+              <p style="font-size: 0.88rem; color: var(--text-secondary); margin-top: 4px;">${API.escapeHtml(a.description)}</p>
             </div>
           </div>
         `).join('');
@@ -162,9 +193,10 @@ async function loadMemberEvents() {
   container.innerHTML = `<p class="text-center" style="grid-column: 1/-1; padding: 30px;">Loading events...</p>`;
 
   try {
-    const events = await API.get('/api/events');
+    const allEvents = await API.get('/api/events');
+    const events = (allEvents || []).filter(ev => ev.status !== 'draft');
     if (!events.length) {
-      container.innerHTML = `<p class="text-center" style="grid-column: 1/-1; padding: 30px;">No events published at the moment.</p>`;
+      container.innerHTML = `<p class="text-center" style="grid-column: 1/-1; padding: 30px; color: var(--muted);">No events published at the moment.</p>`;
       return;
     }
 
@@ -191,11 +223,11 @@ async function loadMemberEvents() {
             </div>
             <h3 class="event-title">${cleanTitle}</h3>
             <p class="event-desc">${cleanDesc}</p>
-            ${cleanInstructions ? `<div style="background: #f8fafc; border: 1px dashed #cbd5e1; padding: 8px 12px; border-radius: 6px; font-size: 0.82rem; margin-bottom: 16px; color: #475569;"><strong>Instructions:</strong> ${cleanInstructions}</div>` : ''}
+            ${cleanInstructions ? `<div style="background: var(--surface-raised); border: 1px dashed var(--line-strong); padding: 8px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 16px; color: var(--text-secondary);"><strong>Instructions:</strong> ${cleanInstructions}</div>` : ''}
             <div class="event-footer">
-              <span style="font-size: 0.82rem; color: #64748b;">Deadline: ${API.formatDate(ev.registration_deadline)}</span>
+              <span style="font-size: 0.82rem; color: var(--muted);">Deadline: ${API.formatDate(ev.registration_deadline)}</span>
               ${ev.is_registered
-          ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered (${API.escapeHtml(ev.my_registration_status || 'pending')})</span>`
+          ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered (${API.escapeHtml(ev.my_registration_status || 'approved')})</span>`
           : `<button onclick="registerForEvent('${ev.id}')" class="btn btn-primary btn-sm">Register Now</button>`
         }
             </div>
@@ -204,7 +236,7 @@ async function loadMemberEvents() {
       `;
     }).join('');
   } catch (err) {
-    container.innerHTML = `<p style="color: red; text-align: center; grid-column: 1/-1;">Failed to load events: ${API.escapeHtml(err.message)}</p>`;
+    container.innerHTML = `<p style="color: #fda4af; text-align: center; grid-column: 1/-1;">Failed to load events: ${API.escapeHtml(err.message)}</p>`;
   }
 }
 
@@ -228,9 +260,10 @@ async function loadMemberHackathons() {
   container.innerHTML = `<p class="text-center" style="grid-column: 1/-1; padding: 30px;">Loading hackathons...</p>`;
 
   try {
-    const hackathons = await API.get('/api/hackathons');
+    const allHackathons = await API.get('/api/hackathons');
+    const hackathons = (allHackathons || []).filter(h => h.status !== 'draft');
     if (!hackathons.length) {
-      container.innerHTML = `<p class="text-center" style="grid-column: 1/-1; padding: 30px;">No hackathons listed at this moment.</p>`;
+      container.innerHTML = `<p class="text-center" style="grid-column: 1/-1; padding: 30px; color: var(--muted);">No hackathons listed at this moment.</p>`;
       return;
     }
 
@@ -258,16 +291,16 @@ async function loadMemberHackathons() {
               <span>📍 ${cleanLoc}</span>
             </div>
             <h3 class="event-title">${cleanTitle}</h3>
-            <div style="font-size: 0.85rem; font-weight: 600; color: var(--primary); margin-bottom: 8px;">Organized by ${cleanOrg}</div>
+            <div style="font-size: 0.85rem; font-weight: 600; color: var(--accent-secondary); margin-bottom: 8px;">Organized by ${cleanOrg}</div>
             <p class="event-desc">${cleanDesc}</p>
             
-            <div style="margin-bottom: 16px; font-size: 0.82rem; color: #64748b;">
+            <div style="margin-bottom: 16px; font-size: 0.82rem; color: var(--text-secondary);">
               <div><strong>Eligibility:</strong> ${cleanElig}</div>
               ${cleanSkills ? `<div><strong>Skills:</strong> ${cleanSkills}</div>` : ''}
             </div>
 
             <div class="event-footer">
-              <span style="font-size: 0.82rem; color: #64748b;">Deadline: ${API.formatDate(h.deadline)}</span>
+              <span style="font-size: 0.82rem; color: var(--muted);">Deadline: ${API.formatDate(h.deadline)}</span>
               <div style="display: flex; gap: 8px;">
                 ${h.registration_link ? `<a href="${encodeURI(h.registration_link)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">External Link ↗</a>` : ''}
                 ${h.is_registered
@@ -281,7 +314,7 @@ async function loadMemberHackathons() {
       `;
     }).join('');
   } catch (err) {
-    container.innerHTML = `<p style="color: red; text-align: center; grid-column: 1/-1;">Failed to load hackathons: ${API.escapeHtml(err.message)}</p>`;
+    container.innerHTML = `<p style="color: #fda4af; text-align: center; grid-column: 1/-1;">Failed to load hackathons: ${API.escapeHtml(err.message)}</p>`;
   }
 }
 
@@ -307,9 +340,10 @@ async function loadMemberAnnouncements() {
   container.innerHTML = `<p class="text-center" style="padding: 24px;">Loading announcements...</p>`;
 
   try {
-    const list = await API.get('/api/announcements');
+    const allNotices = await API.get('/api/announcements');
+    const list = (allNotices || []).filter(a => a.status !== 'draft');
     if (!list.length) {
-      container.innerHTML = `<p class="text-center" style="padding: 24px;">No announcements posted.</p>`;
+      container.innerHTML = `<p class="text-center" style="padding: 24px; color: var(--muted);">No announcements posted.</p>`;
       return;
     }
 

@@ -526,6 +526,16 @@ def get_current_admin(user: dict = Depends(get_current_user)) -> dict:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required")
     return user
 
+def get_optional_user_id(authorization: Optional[str] = None) -> Optional[str]:
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        return payload.get("sub")
+    except jwt.PyJWTError:
+        return None
+
 # ==============================================================================
 # API ENDPOINTS
 # ==============================================================================
@@ -949,17 +959,25 @@ async def api_upload_profile_photo(file: UploadFile = File(...), user: dict = De
 # --- Events (Full CRUD) ---
 
 @app.get("/api/events")
-def api_get_events():
+def api_get_events(authorization: Optional[str] = Header(None)):
+    uid = get_optional_user_id(authorization)
     if supadb.is_ready():
         events = supadb.select("events", {"select": "*", "order": "event_date.asc"})
-        regs = supadb.select("event_registrations", {"select": "event_id"})
+        regs = supadb.select("event_registrations", {"select": "event_id,user_id,status"})
         if events is not None:
             reg_counts = {}
+            my_regs = {}
             for r in (regs or []):
                 eid = r.get("event_id")
                 reg_counts[eid] = reg_counts.get(eid, 0) + 1
+                if uid and r.get("user_id") == uid:
+                    my_regs[eid] = r.get("status", "approved")
             for ev in events:
-                ev["registrations_count"] = reg_counts.get(ev.get("id"), 0)
+                eid = ev.get("id")
+                ev["registrations_count"] = reg_counts.get(eid, 0)
+                ev["is_registered"] = eid in my_regs
+                if eid in my_regs:
+                    ev["my_registration_status"] = my_regs[eid]
             return events
 
     with get_db() as conn:
@@ -970,7 +988,18 @@ def api_get_events():
             FROM events e
             ORDER BY e.event_date ASC
         """)
-        return [dict(r) for r in c.fetchall()]
+        rows = [dict(r) for r in c.fetchall()]
+        my_regs = {}
+        if uid:
+            c.execute("SELECT event_id, status FROM event_registrations WHERE user_id = ?", (uid,))
+            for r in c.fetchall():
+                my_regs[r["event_id"]] = r["status"] or "approved"
+        for ev in rows:
+            eid = ev["id"]
+            ev["is_registered"] = eid in my_regs
+            if eid in my_regs:
+                ev["my_registration_status"] = my_regs[eid]
+        return rows
 
 @app.get("/api/events/{event_id}")
 def api_get_event(event_id: str):
@@ -1144,17 +1173,25 @@ def api_get_event_registrations(event_id: str, admin: dict = Depends(get_current
 # --- Hackathons (Full CRUD) ---
 
 @app.get("/api/hackathons")
-def api_get_hackathons():
+def api_get_hackathons(authorization: Optional[str] = Header(None)):
+    uid = get_optional_user_id(authorization)
     if supadb.is_ready():
         hacks = supadb.select("hackathons", {"select": "*", "order": "start_date.asc"})
-        regs = supadb.select("hackathon_registrations", {"select": "hackathon_id"})
+        regs = supadb.select("hackathon_registrations", {"select": "hackathon_id,user_id,status"})
         if hacks is not None:
             rc = {}
+            my_regs = {}
             for r in (regs or []):
                 hid = r.get("hackathon_id")
                 rc[hid] = rc.get(hid, 0) + 1
+                if uid and r.get("user_id") == uid:
+                    my_regs[hid] = r.get("status", "approved")
             for h in hacks:
-                h["registrations_count"] = rc.get(h.get("id"), 0)
+                hid = h.get("id")
+                h["registrations_count"] = rc.get(hid, 0)
+                h["is_registered"] = hid in my_regs
+                if hid in my_regs:
+                    h["my_registration_status"] = my_regs[hid]
             return hacks
 
     with get_db() as conn:
@@ -1165,7 +1202,18 @@ def api_get_hackathons():
             FROM hackathons h
             ORDER BY h.start_date ASC
         """)
-        return [dict(r) for r in c.fetchall()]
+        rows = [dict(r) for r in c.fetchall()]
+        my_regs = {}
+        if uid:
+            c.execute("SELECT hackathon_id FROM hackathon_registrations WHERE user_id = ?", (uid,))
+            for r in c.fetchall():
+                my_regs[r["hackathon_id"]] = "approved"
+        for h in rows:
+            hid = h["id"]
+            h["is_registered"] = hid in my_regs
+            if hid in my_regs:
+                h["my_registration_status"] = my_regs[hid]
+        return rows
 
 @app.get("/api/hackathons/{hackathon_id}")
 def api_get_hackathon(hackathon_id: str):
@@ -1740,6 +1788,7 @@ def api_delete_registration(reg_id: str, admin: dict = Depends(get_current_admin
 
 @app.get("/api/members/overview")
 def api_member_overview(user: dict = Depends(get_current_user)):
+    today_date = datetime.now(timezone.utc).date().isoformat()
     if supadb.is_ready():
         profile = supadb.select_one("users", {"id": f"eq.{user['id']}"})
         if profile:
@@ -1747,13 +1796,27 @@ def api_member_overview(user: dict = Depends(get_current_user)):
             all_users = supadb.select("users", {"select": "id,points"}) or []
             pts = int(profile.get("points") or 0)
             rank = sum(1 for u in all_users if int(u.get("points") or 0) > pts) + 1
-            reg_count = supadb.count("event_registrations", {"user_id": f"eq.{user['id']}"}) or 0
-            now_str = datetime.now(timezone.utc).isoformat()
-            upcoming = supadb.select("events", {
+            my_regs = supadb.select("event_registrations", {"select": "event_id,status", "user_id": f"eq.{user['id']}"}) or []
+            reg_map = {r["event_id"]: r.get("status", "approved") for r in my_regs}
+            published_events = supadb.select("events", {
                 "select": "*",
                 "status": "eq.published",
-                "event_date": f"gte.{now_str}",
                 "order": "event_date.asc",
+            }) or []
+            upcoming = [
+                ev for ev in published_events
+                if (ev.get("event_date") or "")[:10] >= today_date
+            ][:3]
+            if not upcoming:
+                upcoming = published_events[:3]
+            for ev in upcoming:
+                ev["is_registered"] = ev.get("id") in reg_map
+                if ev["is_registered"]:
+                    ev["my_registration_status"] = reg_map[ev["id"]]
+            latest_anns = supadb.select("announcements", {
+                "select": "*",
+                "status": "eq.published",
+                "order": "created_at.desc",
                 "limit": "3"
             }) or []
             return {
@@ -1761,8 +1824,9 @@ def api_member_overview(user: dict = Depends(get_current_user)):
                 "total_points": pts,
                 "rank": rank,
                 "team": profile.get("team", "Tech"),
-                "registered_events_count": reg_count,
-                "upcoming_events": upcoming
+                "registered_events_count": len(my_regs),
+                "upcoming_events": upcoming,
+                "latest_announcements": latest_anns,
             }
 
     with get_db() as conn:
@@ -1777,22 +1841,33 @@ def api_member_overview(user: dict = Depends(get_current_user)):
         c.execute("SELECT COUNT(*) + 1 FROM users WHERE points > ?", (profile.get("points", 0),))
         rank = c.fetchone()[0]
 
-        # Registered events count
-        c.execute("SELECT COUNT(*) FROM event_registrations WHERE user_id = ?", (user["id"],))
-        reg_count = c.fetchone()[0]
+        # Registered events count & map
+        c.execute("SELECT event_id, status FROM event_registrations WHERE user_id = ?", (user["id"],))
+        reg_rows = c.fetchall()
+        reg_map = {r["event_id"]: r["status"] or "approved" for r in reg_rows}
 
         # Upcoming club events
-        now_str = datetime.now(timezone.utc).isoformat()
-        c.execute("SELECT * FROM events WHERE status = 'published' AND event_date >= ? ORDER BY event_date ASC LIMIT 3", (now_str,))
-        upcoming = [dict(r) for r in c.fetchall()]
+        c.execute("SELECT * FROM events WHERE status = 'published' ORDER BY event_date ASC")
+        published = [dict(r) for r in c.fetchall()]
+        upcoming = [ev for ev in published if (ev.get("event_date") or "")[:10] >= today_date][:3]
+        if not upcoming:
+            upcoming = published[:3]
+        for ev in upcoming:
+            ev["is_registered"] = ev["id"] in reg_map
+            if ev["is_registered"]:
+                ev["my_registration_status"] = reg_map[ev["id"]]
+
+        c.execute("SELECT * FROM announcements WHERE status = 'published' ORDER BY created_at DESC LIMIT 3")
+        latest_anns = [dict(r) for r in c.fetchall()]
 
         return {
             "member": profile,
             "total_points": profile.get("points", 0),
             "rank": rank,
             "team": profile.get("team", "Tech"),
-            "registered_events_count": reg_count,
-            "upcoming_events": upcoming
+            "registered_events_count": len(reg_rows),
+            "upcoming_events": upcoming,
+            "latest_announcements": latest_anns,
         }
 
 @app.put("/api/members/me")
@@ -1967,12 +2042,15 @@ def api_my_registrations(user: dict = Depends(get_current_user)):
     if supadb.is_ready():
         regs = supadb.select("event_registrations", {"user_id": f"eq.{user['id']}", "order": "created_at.desc"})
         events = supadb.select("events", {"select": "id,title,event_date,venue"})
+        hack_regs = supadb.select("hackathon_registrations", {"user_id": f"eq.{user['id']}", "order": "created_at.desc"})
+        hacks = supadb.select("hackathons", {"select": "id,title,start_date,location"})
         if regs is not None and events is not None:
             emap = {e["id"]: e for e in events}
-            rows = []
+            hmap = {h["id"]: h for h in (hacks or [])}
+            event_rows = []
             for r in regs:
                 e = emap.get(r.get("event_id"), {})
-                rows.append({
+                event_rows.append({
                     "id": r["id"],
                     "status": r.get("status", "approved"),
                     "created_at": r.get("created_at", ""),
@@ -1981,7 +2059,20 @@ def api_my_registrations(user: dict = Depends(get_current_user)):
                     "event_date": e.get("event_date", ""),
                     "venue": e.get("venue", "")
                 })
-            return rows
+            hack_rows = []
+            for hr in (hack_regs or []):
+                h = hmap.get(hr.get("hackathon_id"), {})
+                hack_rows.append({
+                    "id": hr["id"],
+                    "status": hr.get("status", "approved"),
+                    "team_name": hr.get("team_name", "Individual"),
+                    "created_at": hr.get("created_at", ""),
+                    "hackathon_id": hr.get("hackathon_id"),
+                    "title": h.get("title", "Hackathon"),
+                    "start_date": h.get("start_date", ""),
+                    "location": h.get("location", "")
+                })
+            return {"events": event_rows, "hackathons": hack_rows}
 
     with get_db() as conn:
         c = conn.cursor()
@@ -1992,7 +2083,16 @@ def api_my_registrations(user: dict = Depends(get_current_user)):
             WHERE r.user_id = ?
             ORDER BY r.created_at DESC
         """, (user["id"],))
-        return [dict(r) for r in c.fetchall()]
+        event_rows = [dict(r) for r in c.fetchall()]
+        c.execute("""
+            SELECT r.id, r.team_name, r.created_at, h.id as hackathon_id, h.title, h.start_date, h.location
+            FROM hackathon_registrations r
+            JOIN hackathons h ON r.hackathon_id = h.id
+            WHERE r.user_id = ?
+            ORDER BY r.created_at DESC
+        """, (user["id"],))
+        hack_rows = [dict(r) for r in c.fetchall()]
+        return {"events": event_rows, "hackathons": hack_rows}
 
 # --- Admin Overview ---
 

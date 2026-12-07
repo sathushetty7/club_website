@@ -27,17 +27,37 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // 4. Page-specific Dynamic Content Loader
   const path = window.location.pathname.toLowerCase();
-  if (path.includes('events.html') || path.endsWith('/events')) {
-    loadPublicEvents(currentUser);
-  } else if (path.includes('hackathons.html') || path.endsWith('/hackathons')) {
-    loadPublicHackathons(currentUser);
-  } else if (path.includes('announcements.html') || path.endsWith('/announcements')) {
-    loadPublicAnnouncements();
-  } else if (path.includes('leaderboard.html') || path.endsWith('/leaderboard')) {
-    loadLeaderboardPage();
-  } else if (path.includes('index.html') || path === '/' || path.endsWith('/')) {
-    loadLandingPageData(currentUser);
-  }
+  const loadActivePublicPage = () => {
+    if (path.includes('events.html') || path.endsWith('/events')) {
+      loadPublicEvents(currentUser);
+    } else if (path.includes('hackathons.html') || path.endsWith('/hackathons')) {
+      loadPublicHackathons(currentUser);
+    } else if (path.includes('announcements.html') || path.endsWith('/announcements')) {
+      loadPublicAnnouncements();
+    } else if (path.includes('leaderboard.html') || path.endsWith('/leaderboard')) {
+      loadLeaderboardPage();
+    } else if (path.includes('index.html') || path === '/' || path.endsWith('/')) {
+      loadLandingPageData(currentUser);
+    }
+  };
+
+  loadActivePublicPage();
+
+  // Keep live website synced with admin portal updates when returning to tab or every 30s
+  let lastPublicSync = Date.now();
+  const triggerPublicSync = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastPublicSync < 5000) return;
+    lastPublicSync = now;
+    loadActivePublicPage();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) triggerPublicSync(true);
+  });
+  window.addEventListener('focus', () => triggerPublicSync(false));
+  setInterval(() => {
+    if (!document.hidden) triggerPublicSync(true);
+  }, 30000);
 });
 
 /**
@@ -184,8 +204,8 @@ async function loadLandingPageData(currentUser) {
   let loadedEvents = [];
   if (eventsBox) {
     try {
-      const events = await API.get('/api/events');
-      loadedEvents = events || [];
+      const events = (await API.get('/api/events') || []).filter(ev => ev.status !== 'draft');
+      loadedEvents = events;
       const upcoming = loadedEvents.slice(0, 2);
       if (upcoming.length) {
         eventsBox.innerHTML = upcoming.map(ev => {
@@ -231,8 +251,8 @@ async function loadLandingPageData(currentUser) {
   let loadedHackathons = [];
   if (hackathonsBox) {
     try {
-      const hackathons = await API.get('/api/hackathons');
-      loadedHackathons = hackathons || [];
+      const hackathons = (await API.get('/api/hackathons') || []).filter(h => h.status !== 'draft');
+      loadedHackathons = hackathons;
       const featured = loadedHackathons[0];
       if (featured) {
         const cleanTitle = API.escapeHtml(featured.title);
@@ -291,7 +311,7 @@ async function loadLandingPageData(currentUser) {
   const announceBox = document.getElementById('home-announcements-list');
   if (announceBox) {
     try {
-      const notices = await API.get('/api/announcements');
+      const notices = (await API.get('/api/announcements') || []).filter(a => a.status !== 'draft');
       const topNotices = notices.slice(0, 2);
       if (topNotices.length) {
         announceBox.innerHTML = topNotices.map(a => {
@@ -336,8 +356,8 @@ async function loadPublicEvents(currentUser) {
   `;
 
   try {
-    const events = await API.get('/api/events');
-    if (!events || !events.length) {
+    const events = (await API.get('/api/events') || []).filter(ev => ev.status !== 'draft');
+    if (!events.length) {
       container.innerHTML = `
         <div class="state-box" style="grid-column: 1/-1;">
           <div class="state-icon">📅</div>
@@ -424,8 +444,8 @@ async function loadPublicHackathons(currentUser) {
   `;
 
   try {
-    const hackathons = await API.get('/api/hackathons');
-    if (!hackathons || !hackathons.length) {
+    const hackathons = (await API.get('/api/hackathons') || []).filter(h => h.status !== 'draft');
+    if (!hackathons.length) {
       container.innerHTML = `
         <div class="state-box" style="grid-column: 1/-1;">
           <div class="state-icon">🚀</div>
@@ -524,8 +544,8 @@ async function loadPublicAnnouncements() {
   `;
 
   try {
-    const list = await API.get('/api/announcements');
-    if (!list || !list.length) {
+    const list = (await API.get('/api/announcements') || []).filter(a => a.status !== 'draft');
+    if (!list.length) {
       container.innerHTML = `
         <div class="state-box">
           <div class="state-icon">📢</div>

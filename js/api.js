@@ -85,9 +85,11 @@ const API = {
       headers['Content-Type'] = 'application/json';
     }
 
+    const method = (options.method || 'GET').toUpperCase();
     const config = {
       ...options,
-      headers
+      headers,
+      ...(method === 'GET' ? { cache: 'no-store' } : {})
     };
 
     try {
