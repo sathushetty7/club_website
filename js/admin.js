@@ -193,8 +193,7 @@ async function loadEvents() {
 
     // Calculate metrics strip
     const totalCount = cachedEvents.length;
-    const now = new Date();
-    const upcomingCount = cachedEvents.filter(e => new Date(e.event_date) >= now || e.status === 'published').length;
+    const upcomingCount = cachedEvents.filter(e => API.isEventActiveForFrontPage(e)).length;
     const regCount = cachedEvents.reduce((sum, e) => sum + (e.registrations_count || 0), 0);
 
     const mTotal = document.getElementById('metric-events-total');
@@ -220,9 +219,11 @@ function renderEventsTable(events) {
   }
 
   tbody.innerHTML = events.map(ev => {
-    const isUpcoming = ev.status === 'published';
-    const statusClass = isUpcoming ? 'upcoming' : (ev.status === 'completed' ? 'finished' : 'draft');
-    const statusLabel = isUpcoming ? 'Upcoming' : (ev.status === 'completed' ? 'Finished' : 'Draft');
+    const isLiveFrontPage = API.isEventActiveForFrontPage(ev);
+    const statusClass = ev.status === 'draft' ? 'draft' : (isLiveFrontPage ? 'upcoming' : 'finished');
+    const statusLabel = ev.status === 'draft'
+      ? 'Draft'
+      : (isLiveFrontPage ? 'Live on Front Page' : 'Ended · Archived');
     const capacityText = (!ev.capacity || ev.capacity === 0) 
       ? `Unlimited (${ev.registrations_count || 0})` 
       : `${ev.registrations_count || 0} / ${ev.capacity}`;
@@ -355,11 +356,17 @@ async function editEvent(eventId) {
     document.getElementById('event-status').value = ev.status || 'published';
     document.getElementById('event-poster-url').value = ev.poster_url || '';
 
+    const toLocalInput = (iso) => {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso).slice(0, 16);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
     if (ev.event_date) {
-      document.getElementById('event-date').value = ev.event_date.slice(0, 16);
+      document.getElementById('event-date').value = toLocalInput(ev.event_date);
     }
     if (ev.registration_deadline) {
-      document.getElementById('event-deadline').value = ev.registration_deadline.slice(0, 16);
+      document.getElementById('event-deadline').value = toLocalInput(ev.registration_deadline);
     }
 
     const preview = document.getElementById('event-poster-preview');

@@ -1788,7 +1788,8 @@ def api_delete_registration(reg_id: str, admin: dict = Depends(get_current_admin
 
 @app.get("/api/members/overview")
 def api_member_overview(user: dict = Depends(get_current_user)):
-    today_date = datetime.now(timezone.utc).date().isoformat()
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    today_date = datetime.now(ist_tz).date().isoformat()
     if supadb.is_ready():
         profile = supadb.select_one("users", {"id": f"eq.{user['id']}"})
         if profile:
@@ -1806,9 +1807,7 @@ def api_member_overview(user: dict = Depends(get_current_user)):
             upcoming = [
                 ev for ev in published_events
                 if (ev.get("event_date") or "")[:10] >= today_date
-            ][:3]
-            if not upcoming:
-                upcoming = published_events[:3]
+            ][:6]
             for ev in upcoming:
                 ev["is_registered"] = ev.get("id") in reg_map
                 if ev["is_registered"]:
@@ -1846,12 +1845,10 @@ def api_member_overview(user: dict = Depends(get_current_user)):
         reg_rows = c.fetchall()
         reg_map = {r["event_id"]: r["status"] or "approved" for r in reg_rows}
 
-        # Upcoming club events
+        # Upcoming club events (only non-expired events)
         c.execute("SELECT * FROM events WHERE status = 'published' ORDER BY event_date ASC")
         published = [dict(r) for r in c.fetchall()]
-        upcoming = [ev for ev in published if (ev.get("event_date") or "")[:10] >= today_date][:3]
-        if not upcoming:
-            upcoming = published[:3]
+        upcoming = [ev for ev in published if (ev.get("event_date") or "")[:10] >= today_date][:6]
         for ev in upcoming:
             ev["is_registered"] = ev["id"] in reg_map
             if ev["is_registered"]:

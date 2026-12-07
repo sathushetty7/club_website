@@ -118,10 +118,10 @@ async function loadMemberDashboard() {
     const eventsEl = document.getElementById('member-events-stat');
     if (eventsEl) eventsEl.textContent = data.registered_events_count;
 
-    // Upcoming events preview
+    // Upcoming events preview (active until event date ends)
     const eventsContainer = document.getElementById('member-upcoming-events');
     if (eventsContainer) {
-      const upcomingEvents = (data.upcoming_events || []).filter(ev => ev.status !== 'draft');
+      const upcomingEvents = (data.upcoming_events || []).filter(ev => API.isEventActiveForFrontPage(ev));
       if (!upcomingEvents.length) {
         eventsContainer.innerHTML = `<p style="color: var(--muted); padding: 12px 0;">No upcoming club events scheduled right now. Check back soon!</p>`;
       } else {
@@ -132,7 +132,7 @@ async function loadMemberDashboard() {
 
           return `
             <div class="event-card" style="box-shadow: none; border: 1px solid var(--line);">
-              <div class="event-poster-wrapper" style="height: 120px;">
+              <div class="event-poster-wrapper" style="height: 200px;">
                 <img src="${posterUrl}" 
                      class="event-poster" 
                      alt="${cleanTitle}"
@@ -194,11 +194,17 @@ async function loadMemberEvents() {
 
   try {
     const allEvents = await API.get('/api/events');
-    const events = (allEvents || []).filter(ev => ev.status !== 'draft');
-    if (!events.length) {
+    const rawEvents = (allEvents || []).filter(ev => ev.status !== 'draft');
+    if (!rawEvents.length) {
       container.innerHTML = `<p class="text-center" style="grid-column: 1/-1; padding: 30px; color: var(--muted);">No events published at the moment.</p>`;
       return;
     }
+
+    const events = [...rawEvents].sort((a, b) => {
+      const aLive = API.isEventActiveForFrontPage(a) ? 0 : 1;
+      const bLive = API.isEventActiveForFrontPage(b) ? 0 : 1;
+      return aLive - bLive;
+    });
 
     container.innerHTML = events.map(ev => {
       const cleanTitle = API.escapeHtml(ev.title);
@@ -206,15 +212,16 @@ async function loadMemberEvents() {
       const cleanVenue = API.escapeHtml(ev.venue);
       const cleanInstructions = API.escapeHtml(ev.instructions || '');
       const posterUrl = ev.poster_url || 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600';
+      const isLive = API.isEventActiveForFrontPage(ev);
 
       return `
-        <div class="event-card">
+        <div class="event-card" style="${isLive ? '' : 'opacity: 0.78;'}">
           <div class="event-poster-wrapper">
             <img src="${posterUrl}" 
                  class="event-poster" 
                  alt="${cleanTitle}"
                  onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=600';">
-            <span class="event-badge badge-published">${API.escapeHtml(ev.status)}</span>
+            <span class="event-badge badge-published">${isLive ? API.escapeHtml(ev.status) : 'Concluded'}</span>
           </div>
           <div class="event-content">
             <div class="event-meta">
@@ -223,12 +230,17 @@ async function loadMemberEvents() {
             </div>
             <h3 class="event-title">${cleanTitle}</h3>
             <p class="event-desc">${cleanDesc}</p>
-            ${cleanInstructions ? `<div style="background: var(--surface-raised); border: 1px dashed var(--line-strong); padding: 8px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 16px; color: var(--text-secondary);"><strong>Instructions:</strong> ${cleanInstructions}</div>` : ''}
+            ${cleanInstructions ? `<div style="background: var(--surface-raised); border: 1px dashed var(--line-strong); padding: 8px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 16px; color: var(--text-secondary);"><strong>Details:</strong> ${cleanInstructions}</div>` : ''}
             <div class="event-footer">
-              <span style="font-size: 0.82rem; color: var(--muted);">Deadline: ${API.formatDate(ev.registration_deadline)}</span>
-              ${ev.is_registered
-          ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered (${API.escapeHtml(ev.my_registration_status || 'approved')})</span>`
-          : `<button onclick="registerForEvent('${ev.id}')" class="btn btn-primary btn-sm">Register Now</button>`
+              <span style="font-size: 0.82rem; color: var(--muted);">${isLive ? `Deadline: ${API.formatDate(ev.registration_deadline)}` : 'Event Concluded · Archived'}</span>
+              ${!isLive
+          ? (ev.is_registered
+            ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered</span>`
+            : `<span class="status-pill">Completed</span>`)
+          : (ev.is_registered
+            ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered (${API.escapeHtml(ev.my_registration_status || 'approved')})</span>`
+            : `<button onclick="registerForEvent('${ev.id}')" class="btn btn-primary btn-sm">Register Now</button>`
+          )
         }
             </div>
           </div>

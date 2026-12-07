@@ -248,6 +248,15 @@ const API = {
     } catch (e) {
       return dateStr || 'TBA';
     }
+  },
+
+  isEventActiveForFrontPage(ev) {
+    if (!ev || ev.status !== 'published') return false;
+    if (!ev.event_date) return true;
+    const d = new Date(ev.event_date);
+    if (isNaN(d.getTime())) return true;
+    const eventEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+    return Date.now() <= eventEnd.getTime();
   }
 };
 

@@ -199,14 +199,15 @@ async function loadLandingPageData(currentUser) {
     }
   }
 
-  // 3. Upcoming Events Preview
+  // 3. Upcoming Events Preview (shows on front page only until event date passes; stored & counted in DB afterward)
   const eventsBox = document.getElementById('home-events-grid');
   let loadedEvents = [];
   if (eventsBox) {
     try {
-      const events = (await API.get('/api/events') || []).filter(ev => ev.status !== 'draft');
-      loadedEvents = events;
-      const upcoming = loadedEvents.slice(0, 2);
+      const allEvents = (await API.get('/api/events') || []).filter(ev => ev.status !== 'draft');
+      const activeEvents = allEvents.filter(ev => API.isEventActiveForFrontPage(ev));
+      loadedEvents = activeEvents;
+      const upcoming = activeEvents.slice(0, 6);
       if (upcoming.length) {
         eventsBox.innerHTML = upcoming.map(ev => {
           const cleanTitle = API.escapeHtml(ev.title);
@@ -239,7 +240,7 @@ async function loadLandingPageData(currentUser) {
           `;
         }).join('');
       } else {
-        eventsBox.innerHTML = `<div class="state-box" style="grid-column: 1/-1;">No events currently scheduled. Check back soon!</div>`;
+        eventsBox.innerHTML = `<div class="state-box" style="grid-column: 1/-1;">No upcoming events currently scheduled on the front page. ${allEvents.length ? 'Past club events remain stored and counted in club records.' : 'Check back soon!'}</div>`;
       }
     } catch (e) {
       console.error(e);
@@ -356,8 +357,8 @@ async function loadPublicEvents(currentUser) {
   `;
 
   try {
-    const events = (await API.get('/api/events') || []).filter(ev => ev.status !== 'draft');
-    if (!events.length) {
+    const rawEvents = (await API.get('/api/events') || []).filter(ev => ev.status !== 'draft');
+    if (!rawEvents.length) {
       container.innerHTML = `
         <div class="state-box" style="grid-column: 1/-1;">
           <div class="state-icon">📅</div>
@@ -371,21 +372,29 @@ async function loadPublicEvents(currentUser) {
       return;
     }
 
+    const events = [...rawEvents].sort((a, b) => {
+      const aLive = API.isEventActiveForFrontPage(a) ? 0 : 1;
+      const bLive = API.isEventActiveForFrontPage(b) ? 0 : 1;
+      return aLive - bLive;
+    });
+
     container.innerHTML = events.map(ev => {
       const cleanTitle = API.escapeHtml(ev.title);
       const cleanDesc = API.escapeHtml(ev.description);
       const cleanVenue = API.escapeHtml(ev.venue);
       const cleanInstructions = API.escapeHtml(ev.instructions || '');
       const posterUrl = API.sanitizeUrl(ev.poster_url) || 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800';
+      const isLive = API.isEventActiveForFrontPage(ev);
+      const badgeLabel = isLive ? API.escapeHtml(ev.status || 'Active') : 'Concluded';
 
       return `
-        <div class="event-item-card">
+        <div class="event-item-card" style="${isLive ? '' : 'opacity: 0.78;'}">
           <div class="event-item-thumb">
             <img src="${posterUrl}" 
                  class="event-item-img" 
                  alt="${cleanTitle}"
                  onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800';">
-            <span class="event-item-badge">${API.escapeHtml(ev.status || 'Active')}</span>
+            <span class="event-item-badge">${badgeLabel}</span>
           </div>
           <div class="event-item-body">
             <div class="event-item-meta">
@@ -394,15 +403,20 @@ async function loadPublicEvents(currentUser) {
             </div>
             <h3 class="event-item-title">${cleanTitle}</h3>
             <p class="event-item-desc">${cleanDesc}</p>
-            ${cleanInstructions ? `<div style="font-size: 11.5px; color: var(--muted); margin-bottom: 12px;"><strong>Instructions:</strong> ${cleanInstructions}</div>` : ''}
+            ${cleanInstructions ? `<div style="font-size: 11.5px; color: var(--muted); margin-bottom: 12px;"><strong>Details:</strong> ${cleanInstructions}</div>` : ''}
             <div class="event-item-footer">
-              <span class="event-item-deadline">Deadline: ${API.formatDate(ev.registration_deadline)}</span>
-              ${currentUser
+              <span class="event-item-deadline">${isLive ? `Deadline: ${API.formatDate(ev.registration_deadline)}` : 'Event Concluded · Archived'}</span>
+              ${!isLive
           ? (ev.is_registered
-            ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered (${API.escapeHtml(ev.my_registration_status || 'confirmed')})</span>`
-            : `<button onclick="handleEventRegister('${ev.id}')" class="btn-sm-primary">Register Now</button>`
+            ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered</span>`
+            : `<span class="status-pill">Completed</span>`)
+          : (currentUser
+            ? (ev.is_registered
+              ? `<span class="status-pill status-${ev.my_registration_status || 'approved'}">Registered (${API.escapeHtml(ev.my_registration_status || 'confirmed')})</span>`
+              : `<button onclick="handleEventRegister('${ev.id}')" class="btn-sm-primary">Register Now</button>`
+            )
+            : `<a href="login.html" class="btn-sm-primary">Sign In to Register</a>`
           )
-          : `<a href="login.html" class="btn-sm-primary">Sign In to Register</a>`
         }
             </div>
           </div>
