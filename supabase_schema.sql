@@ -129,5 +129,5 @@ CREATE POLICY "Allow service role full access to activities" ON public.activitie
 -- Seed Admin (analytix63@gmail.com / Analytix@2026)
 INSERT INTO public.users (id, email, password_hash, full_name, role, team, department, year, phone, skills, bio, profile_photo, points)
 VALUES 
-    ('00000000-0000-0000-0000-000000000001', 'analytix63@gmail.com', '$2b$12$4mR6V/gXb9Gk2aZ2n6vLq.629e46a780ad5e5c544d6da21a97e6', 'sathwik shetty', 'admin', 'Tech', 'Computer Science & Engineering', '4th Year', '+91 98765 43210', 'Python, FastAPI, Leadership, Cloud', 'Lead coordinator of Analytix Club.', 'assets/uploads/sathwik_avatar.jpg', 0)
+    ('00000000-0000-0000-0000-000000000001', 'analytix63@gmail.com', '$2b$12$4mR6V/gXb9Gk2aZ2n6vLq.629e46a780ad5e5c544d6da21a97e6', 'admin', 'admin', 'Tech', 'Computer Science & Engineering', '4th Year', '+91 98765 43210', 'Python, FastAPI, Leadership, Cloud', 'Lead coordinator of Analytix Club.', 'assets/uploads/sathwik_avatar.jpg', 0)
 ON CONFLICT (email) DO NOTHING;

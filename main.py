@@ -281,7 +281,7 @@ def init_db():
 
             cursor.execute(
                 "INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                ("00000000-0000-0000-0000-000000000001", "analytix63@gmail.com", admin_pwd, "sathwik shetty", "admin", "Tech", "Computer Science & Engineering", "4th Year", "+91 98765 43210", "Python, FastAPI, Machine Learning, Leadership", "Lead coordinator of Analytix Club. Passionate about AI & Big Data.", "assets/uploads/sathwik_avatar.jpg", 0, now)
+                ("00000000-0000-0000-0000-000000000001", "analytix63@gmail.com", admin_pwd, "admin", "admin", "Tech", "Computer Science & Engineering", "4th Year", "+91 98765 43210", "Python, FastAPI, Machine Learning, Leadership", "Lead coordinator of Analytix Club. Passionate about AI & Big Data.", "assets/uploads/sathwik_avatar.jpg", 0, now)
             )
             conn.commit()
 
@@ -291,7 +291,7 @@ def init_db():
             UPDATE users 
             SET role = 'admin',
                 password_hash = ?, 
-                full_name = 'sathwik shetty', 
+                full_name = 'admin', 
                 profile_photo = 'assets/uploads/sathwik_avatar.jpg' 
             WHERE email = 'analytix63@gmail.com'
         """, (admin_pwd,))
