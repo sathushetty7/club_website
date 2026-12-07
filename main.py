@@ -58,19 +58,16 @@ try:
 except Exception:
     pass
 
+from supabase_db import SupabaseRestDB
+
 # Supabase Production Cloud Database Configuration
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 
-supabase_client = None
-if SUPABASE_URL and SUPABASE_KEY:
-    try:
-        from supabase import create_client
-        supabase_client = create_client(SUPABASE_URL, SUPABASE_KEY)
-        print(f"[Supabase] Initialized client for project: {SUPABASE_URL}")
-    except Exception as e:
-        print(f"[Supabase] Notice: could not initialize Supabase client: {e}")
+supadb = SupabaseRestDB(SUPABASE_URL, SUPABASE_KEY)
+if supadb.configured:
+    print(f"[Supabase] Initialized PostgREST adapter for project: {SUPABASE_URL}")
 
 
 app = FastAPI(
@@ -143,11 +140,45 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
 
 def log_activity(conn, act_type: str, message: str, user_id: Optional[str] = None):
     now = datetime.now(timezone.utc).isoformat()
+    act_id = str(uuid.uuid4())
     try:
         conn.cursor().execute(
             "INSERT INTO activities (id, type, message, user_id, created_at) VALUES (?, ?, ?, ?, ?)",
-            (str(uuid.uuid4()), act_type, message, user_id, now)
+            (act_id, act_type, message, user_id, now)
         )
+    except Exception:
+        pass
+    if supadb.is_ready():
+        supadb.insert("activities", {
+            "id": act_id,
+            "type": act_type,
+            "message": message,
+            "user_id": user_id,
+            "created_at": now,
+        })
+
+def _sqlite_upsert_user(conn, u: dict):
+    try:
+        conn.cursor().execute("""
+            INSERT OR REPLACE INTO users (id, email, password_hash, full_name, role, team, department, year, phone, skills, bio, profile_photo, points, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            u["id"],
+            (u.get("email") or "").lower(),
+            u.get("password_hash", ""),
+            u.get("full_name", "Member"),
+            u.get("role", "member"),
+            u.get("team", "Tech") or "Tech",
+            u.get("department", "") or "",
+            u.get("year", "2nd Year") or "2nd Year",
+            u.get("phone", "") or "",
+            u.get("skills", "") or "",
+            u.get("bio", "") or "",
+            u.get("profile_photo", "") or "",
+            int(u.get("points") or 0),
+            u.get("created_at") or datetime.now(timezone.utc).isoformat(),
+        ))
+        conn.commit()
     except Exception:
         pass
 
@@ -447,16 +478,47 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
     except jwt.PyJWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token expired or invalid")
 
+    # 1. Try Supabase Cloud DB first when active
+    if supadb.is_ready():
+        cloud_user = supadb.select_one("users", {"id": f"eq.{user_id}"})
+        if cloud_user:
+            if (cloud_user.get("email") or "").lower() == "analytix63@gmail.com":
+                cloud_user["role"] = "admin"
+            return cloud_user
+
+    # 2. Check local SQLite (and rehydrate from signed JWT profile if serverless instance rotated)
     with get_db() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
         row = cursor.fetchone()
-        if not row:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-        user = dict(row)
-        if user.get("email") == "analytix63@gmail.com":
-            user["role"] = "admin"
-        return user
+        if row:
+            user = dict(row)
+            if (user.get("email") or "").lower() == "analytix63@gmail.com":
+                user["role"] = "admin"
+            return user
+
+        jwt_profile = payload.get("profile")
+        if isinstance(jwt_profile, dict) and jwt_profile.get("id") == user_id:
+            safe_user = {
+                "id": user_id,
+                "email": (jwt_profile.get("email") or "").lower(),
+                "password_hash": "",
+                "full_name": jwt_profile.get("full_name", "Member"),
+                "role": "admin" if (jwt_profile.get("email") or "").lower() == "analytix63@gmail.com" else "member",
+                "team": jwt_profile.get("team", "Tech") or "Tech",
+                "department": jwt_profile.get("department", "") or "",
+                "year": jwt_profile.get("year", "2nd Year") or "2nd Year",
+                "phone": jwt_profile.get("phone", "") or "",
+                "skills": jwt_profile.get("skills", "") or "",
+                "bio": jwt_profile.get("bio", "") or "",
+                "profile_photo": jwt_profile.get("profile_photo", "") or "",
+                "points": int(jwt_profile.get("points") or 10),
+                "created_at": jwt_profile.get("created_at") or datetime.now(timezone.utc).isoformat(),
+            }
+            _sqlite_upsert_user(conn, safe_user)
+            return safe_user
+
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
 
 def get_current_admin(user: dict = Depends(get_current_user)) -> dict:
     if user.get("role") != "admin":
@@ -467,27 +529,13 @@ def get_current_admin(user: dict = Depends(get_current_user)) -> dict:
 # API ENDPOINTS
 # ==============================================================================
 
-_last_supabase_check = {"time": 0, "status": "unconfigured"}
-
 def check_cached_supabase_status():
-    global _last_supabase_check
-    now = datetime.now().timestamp()
-    if now - _last_supabase_check["time"] < 60:
-        return _last_supabase_check["status"]
-    
-    status = "unconfigured"
-    if supabase_client:
-        try:
-            supabase_client.table("users").select("id").limit(1).execute()
-            status = "connected"
-        except Exception:
-            status = "tables_pending"
-    _last_supabase_check = {"time": now, "status": status}
-    return status
+    status_val, _ = supadb.health_check()
+    return status_val
 
 @app.get("/api/health")
 def api_health():
-    supabase_status = check_cached_supabase_status()
+    supabase_status, detail = supadb.health_check()
 
     return {
         "status": "healthy",
@@ -497,6 +545,7 @@ def api_health():
         "database": {
             "primary": "supabase" if supabase_status == "connected" else "sqlite_fallback",
             "supabase_status": supabase_status,
+            "supabase_detail": detail,
             "supabase_project": "xqvlzdndukbibndylzfw" if SUPABASE_URL else None
         },
         "mode": "operational"
@@ -504,21 +553,26 @@ def api_health():
 
 @app.get("/api/supabase/status")
 def api_supabase_status():
-    if not supabase_client:
+    if not supadb.configured:
         return {"configured": False, "status": "no_credentials"}
-    try:
-        res = supabase_client.table("users").select("id").limit(1).execute()
+    status_val, detail = supadb.health_check(force=True)
+    if status_val == "connected":
         return {"configured": True, "status": "connected", "tables_exist": True}
-    except Exception as e:
-        err_msg = str(e)
-        if "PGRST205" in err_msg or "Could not find the table" in err_msg:
-            return {
-                "configured": True,
-                "status": "tables_pending",
-                "tables_exist": False,
-                "action_required": "Run supabase_schema.sql in Supabase SQL Editor: https://supabase.com/dashboard/project/xqvlzdndukbibndylzfw/sql/new"
-            }
-        return {"configured": True, "status": "error", "error": err_msg}
+    if status_val == "paused":
+        return {
+            "configured": True,
+            "status": "paused",
+            "tables_exist": False,
+            "action_required": "Supabase project is paused. Resume it at https://supabase.com/dashboard/project/xqvlzdndukbibndylzfw"
+        }
+    if status_val == "tables_pending":
+        return {
+            "configured": True,
+            "status": "tables_pending",
+            "tables_exist": False,
+            "action_required": "Run supabase_schema.sql in Supabase SQL Editor: https://supabase.com/dashboard/project/xqvlzdndukbibndylzfw/sql/new"
+        }
+    return {"configured": True, "status": "error", "error": detail}
 
 @app.post("/api/admin/supabase/sync")
 def api_admin_supabase_sync(admin_user: dict = Depends(get_current_admin)):
@@ -528,15 +582,25 @@ def api_admin_supabase_sync(admin_user: dict = Depends(get_current_admin)):
         if success:
             return {"status": "success", "message": "All data synchronized with Supabase cloud database!"}
         else:
-            return {"status": "pending", "message": "Supabase tables not detected yet. Please run supabase_schema.sql in the Supabase SQL editor."}
+            return {"status": "pending", "message": "Supabase tables not detected or project is paused. Check Supabase Dashboard."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Sync error: {str(e)}")
 
 
-
-
 @app.get("/api/stats")
 def api_stats():
+    if supadb.is_ready():
+        m_cnt = supadb.count("users")
+        e_cnt = supadb.count("events")
+        h_cnt = supadb.count("hackathons")
+        if m_cnt is not None and e_cnt is not None and h_cnt is not None:
+            return {
+                "members_count": m_cnt,
+                "events_count": e_cnt,
+                "hackathons_count": h_cnt,
+                "teams_count": 3
+            }
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT COUNT(*) FROM users")
@@ -556,9 +620,17 @@ def api_stats():
 
 @app.post("/api/auth/register")
 def api_register(req: UserRegister):
+    clean_email = str(req.email).strip().lower()
+    clean_name = req.full_name.strip()
+
+    if supadb.is_ready():
+        existing = supadb.select_one("users", {"email": f"ilike.{clean_email}"})
+        if existing:
+            raise HTTPException(status_code=400, detail="An account with this email already exists.")
+
     with get_db() as conn:
         c = conn.cursor()
-        c.execute("SELECT id FROM users WHERE email = ?", (req.email,))
+        c.execute("SELECT id FROM users WHERE LOWER(email) = ?", (clean_email,))
         if c.fetchone():
             raise HTTPException(status_code=400, detail="An account with this email already exists.")
 
@@ -566,23 +638,49 @@ def api_register(req: UserRegister):
         pwd_hash = hash_password(req.password)
         now = datetime.now(timezone.utc).isoformat()
 
+        new_user_row = {
+            "id": user_id,
+            "email": clean_email,
+            "password_hash": pwd_hash,
+            "full_name": clean_name,
+            "role": "member",
+            "team": "Tech",
+            "department": req.department or "",
+            "year": req.year or "2nd Year",
+            "phone": req.phone or "",
+            "skills": req.skills or "",
+            "bio": req.bio or "",
+            "profile_photo": "",
+            "points": 10,
+            "created_at": now,
+        }
+
+        if supadb.is_ready():
+            supadb.insert("users", new_user_row)
+
         c.execute("""
-            INSERT INTO users (id, email, password_hash, full_name, role, team, department, year, phone, skills, bio, points, created_at)
-            VALUES (?, ?, ?, ?, 'member', 'Tech', ?, ?, ?, ?, ?, 10, ?)
-        """, (user_id, req.email, pwd_hash, req.full_name, req.department, req.year, req.phone, req.skills, req.bio, now))
-        log_activity(conn, "member", f"New club member joined: {req.full_name} ({req.email})", user_id)
+            INSERT INTO users (id, email, password_hash, full_name, role, team, department, year, phone, skills, bio, profile_photo, points, created_at)
+            VALUES (?, ?, ?, ?, 'member', 'Tech', ?, ?, ?, ?, ?, '', 10, ?)
+        """, (user_id, clean_email, pwd_hash, clean_name, req.department or "", req.year or "2nd Year", req.phone or "", req.skills or "", req.bio or "", now))
+        log_activity(conn, "member", f"New club member joined: {clean_name} ({clean_email})", user_id)
         conn.commit()
 
         user_data = {
             "id": user_id,
-            "email": req.email,
-            "full_name": req.full_name,
+            "email": clean_email,
+            "full_name": clean_name,
             "role": "member",
             "team": "Tech",
-            "department": req.department,
-            "year": req.year
+            "department": req.department or "",
+            "year": req.year or "2nd Year",
+            "phone": req.phone or "",
+            "skills": req.skills or "",
+            "bio": req.bio or "",
+            "profile_photo": "",
+            "points": 10,
+            "created_at": now,
         }
-        token = create_access_token({"sub": user_id})
+        token = create_access_token({"sub": user_id, "profile": user_data})
         return {
             "access_token": token,
             "token_type": "bearer",
@@ -591,18 +689,30 @@ def api_register(req: UserRegister):
 
 @app.post("/api/auth/login")
 def api_login(req: UserLogin):
+    clean_email = str(req.email).strip().lower()
+    user_row = None
+
+    if supadb.is_ready():
+        user_row = supadb.select_one("users", {"email": f"ilike.{clean_email}"})
+
     with get_db() as conn:
         c = conn.cursor()
-        c.execute("SELECT * FROM users WHERE email = ?", (req.email,))
-        row = c.fetchone()
-        if not row or not verify_password(req.password, row["password_hash"]):
+        if not user_row:
+            c.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
+            row = c.fetchone()
+            if row:
+                user_row = dict(row)
+        else:
+            _sqlite_upsert_user(conn, user_row)
+
+        if not user_row or not verify_password(req.password, user_row.get("password_hash", "")):
             raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-        user = dict(row)
-        if user.get("email") == "analytix63@gmail.com":
+        user = dict(user_row)
+        if (user.get("email") or "").lower() == "analytix63@gmail.com":
             user["role"] = "admin"
         user.pop("password_hash", None)
-        token = create_access_token({"sub": user["id"]})
+        token = create_access_token({"sub": user["id"], "profile": user})
         return {
             "access_token": token,
             "token_type": "bearer",
@@ -632,11 +742,19 @@ def api_reset_password(body: dict):
 @app.post("/api/hackathons/upload-poster")
 @app.post("/api/announcements/upload-image")
 async def api_upload_media(file: UploadFile = File(...)):
-    ext = os.path.splitext(file.filename)[1] or ".jpg"
+    import base64
+    ext = os.path.splitext(file.filename)[1].lower() or ".jpg"
     safe_name = f"{uuid.uuid4().hex}{ext}"
+    content = await file.read()
+
+    if IS_VERCEL:
+        mime = "image/jpeg" if ext in [".jpg", ".jpeg"] else f"image/{ext.lstrip('.')}"
+        b64 = base64.b64encode(content).decode("utf-8")
+        return {"url": f"data:{mime};base64,{b64}", "filename": safe_name}
+
     dest_path = os.path.join(UPLOAD_DIR, safe_name)
     with open(dest_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        buffer.write(content)
     url = f"assets/uploads/{safe_name}"
     return {"url": url, "filename": safe_name}
 
@@ -652,33 +770,38 @@ async def api_upload_profile_photo(file: UploadFile = File(...), user: dict = De
     
     content = await file.read()
     
-    # Try local filesystem first (Render / local dev)
-    try:
-        os.makedirs(UPLOAD_DIR, exist_ok=True)
-        dest_path = os.path.join(UPLOAD_DIR, safe_name)
-        with open(dest_path, "wb") as buffer:
-            buffer.write(content)
-        url = f"assets/uploads/{safe_name}"
-    except Exception:
-        # Fallback to persistent base64 data URI for serverless environments (Vercel)
+    if not IS_VERCEL:
+        try:
+            os.makedirs(UPLOAD_DIR, exist_ok=True)
+            dest_path = os.path.join(UPLOAD_DIR, safe_name)
+            with open(dest_path, "wb") as buffer:
+                buffer.write(content)
+            url = f"assets/uploads/{safe_name}"
+        except Exception:
+            mime = "image/jpeg" if ext in [".jpg", ".jpeg"] else f"image/{ext[1:]}"
+            b64 = base64.b64encode(content).decode("utf-8")
+            url = f"data:{mime};base64,{b64}"
+    else:
         mime = "image/jpeg" if ext in [".jpg", ".jpeg"] else f"image/{ext[1:]}"
         b64 = base64.b64encode(content).decode("utf-8")
         url = f"data:{mime};base64,{b64}"
+
+    if supadb.is_ready():
+        supadb.update("users", {"id": f"eq.{user['id']}"}, {"profile_photo": url})
+
+    updated_user = dict(user)
+    updated_user["profile_photo"] = url
+    updated_user.pop("password_hash", None)
 
     with get_db() as conn:
         c = conn.cursor()
         c.execute("UPDATE users SET profile_photo = ? WHERE id = ?", (url, user["id"]))
         conn.commit()
         c.execute("SELECT * FROM users WHERE id = ?", (user["id"],))
-        updated_user = dict(c.fetchone())
-        updated_user.pop("password_hash", None)
-
-    # Also update Supabase cloud database if connected
-    if supabase_client:
-        try:
-            supabase_client.table("users").update({"profile_photo": url}).eq("id", user["id"]).execute()
-        except Exception as e:
-            print(f"[Supabase] Photo sync warning: {e}")
+        row = c.fetchone()
+        if row:
+            updated_user = dict(row)
+            updated_user.pop("password_hash", None)
 
     return {"url": url, "user": updated_user, "message": "Profile photo updated successfully"}
 
@@ -687,6 +810,18 @@ async def api_upload_profile_photo(file: UploadFile = File(...), user: dict = De
 
 @app.get("/api/events")
 def api_get_events():
+    if supadb.is_ready():
+        events = supadb.select("events", {"select": "*", "order": "event_date.asc"})
+        regs = supadb.select("event_registrations", {"select": "event_id"})
+        if events is not None:
+            reg_counts = {}
+            for r in (regs or []):
+                eid = r.get("event_id")
+                reg_counts[eid] = reg_counts.get(eid, 0) + 1
+            for ev in events:
+                ev["registrations_count"] = reg_counts.get(ev.get("id"), 0)
+            return events
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("""
@@ -699,6 +834,13 @@ def api_get_events():
 
 @app.get("/api/events/{event_id}")
 def api_get_event(event_id: str):
+    if supadb.is_ready():
+        ev = supadb.select_one("events", {"id": f"eq.{event_id}"})
+        if ev:
+            cnt = supadb.count("event_registrations", {"event_id": f"eq.{event_id}"})
+            ev["registrations_count"] = cnt or 0
+            return ev
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("""
@@ -714,10 +856,28 @@ def api_get_event(event_id: str):
 
 @app.post("/api/events")
 def api_create_event(event: EventCreate, admin: dict = Depends(get_current_admin)):
+    eid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    row_data = {
+        "id": eid,
+        "title": event.title,
+        "description": event.description,
+        "venue": event.venue,
+        "event_date": event.event_date,
+        "registration_deadline": event.registration_deadline,
+        "instructions": event.instructions or "",
+        "status": event.status or "published",
+        "poster_url": event.poster_url or "",
+        "category": event.category or "Analytix Core",
+        "capacity": event.capacity or 0,
+        "created_by": admin["id"],
+        "created_at": now,
+    }
+    if supadb.is_ready():
+        supadb.insert("events", row_data)
+
     with get_db() as conn:
         c = conn.cursor()
-        eid = str(uuid.uuid4())
-        now = datetime.now(timezone.utc).isoformat()
         c.execute("""
             INSERT INTO events (id, title, description, venue, event_date, registration_deadline, instructions, status, poster_url, category, capacity, created_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -728,6 +888,22 @@ def api_create_event(event: EventCreate, admin: dict = Depends(get_current_admin
 
 @app.put("/api/events/{event_id}")
 def api_update_event(event_id: str, event: EventUpdate, admin: dict = Depends(get_current_admin)):
+    patch_data = {k: v for k, v in event.dict(exclude_unset=True).items() if v is not None}
+    if supadb.is_ready():
+        existing = supadb.select_one("events", {"id": f"eq.{event_id}"})
+        if existing:
+            if patch_data:
+                supadb.update("events", {"id": f"eq.{event_id}"}, patch_data)
+            with get_db() as conn:
+                c = conn.cursor()
+                if patch_data:
+                    updates = [f"{f} = ?" for f in patch_data]
+                    params = list(patch_data.values()) + [event_id]
+                    c.execute(f"UPDATE events SET {', '.join(updates)} WHERE id = ?", params)
+                log_activity(conn, "event", f"Updated event '{existing['title']}'", admin["id"])
+                conn.commit()
+            return {"message": "Event updated successfully"}
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT * FROM events WHERE id = ?", (event_id,))
@@ -751,11 +927,20 @@ def api_update_event(event_id: str, event: EventUpdate, admin: dict = Depends(ge
 
 @app.delete("/api/events/{event_id}")
 def api_delete_event(event_id: str, admin: dict = Depends(get_current_admin)):
+    title = "Event"
+    if supadb.is_ready():
+        ev = supadb.select_one("events", {"id": f"eq.{event_id}"})
+        if ev:
+            title = ev.get("title", "Event")
+        supadb.delete("event_registrations", {"event_id": f"eq.{event_id}"})
+        supadb.delete("events", {"id": f"eq.{event_id}"})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT title FROM events WHERE id = ?", (event_id,))
         row = c.fetchone()
-        title = row["title"] if row else "Event"
+        if row:
+            title = row["title"]
         c.execute("DELETE FROM event_registrations WHERE event_id = ?", (event_id,))
         c.execute("DELETE FROM events WHERE id = ?", (event_id,))
         log_activity(conn, "event", f"Deleted event '{title}'", admin["id"])
@@ -764,6 +949,30 @@ def api_delete_event(event_id: str, admin: dict = Depends(get_current_admin)):
 
 @app.get("/api/events/{event_id}/registrations")
 def api_get_event_registrations(event_id: str, admin: dict = Depends(get_current_admin)):
+    if supadb.is_ready():
+        regs = supadb.select("event_registrations", {"event_id": f"eq.{event_id}", "order": "created_at.desc"})
+        users = supadb.select("users", {"select": "id,full_name,email,department,year,team,phone"})
+        if regs is not None and users is not None:
+            umap = {u["id"]: u for u in users}
+            rows = []
+            for r in regs:
+                u = umap.get(r.get("user_id"), {})
+                rows.append({
+                    "id": r["id"],
+                    "status": r.get("status", "approved"),
+                    "registered_at": r.get("created_at"),
+                    "member": {
+                        "id": u.get("id", r.get("user_id")),
+                        "full_name": u.get("full_name", "Member"),
+                        "email": u.get("email", ""),
+                        "department": u.get("department", ""),
+                        "year": u.get("year", ""),
+                        "team": u.get("team", ""),
+                        "phone": u.get("phone", "")
+                    }
+                })
+            return rows
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("""
@@ -796,6 +1005,18 @@ def api_get_event_registrations(event_id: str, admin: dict = Depends(get_current
 
 @app.get("/api/hackathons")
 def api_get_hackathons():
+    if supadb.is_ready():
+        hacks = supadb.select("hackathons", {"select": "*", "order": "start_date.asc"})
+        regs = supadb.select("hackathon_registrations", {"select": "hackathon_id"})
+        if hacks is not None:
+            rc = {}
+            for r in (regs or []):
+                hid = r.get("hackathon_id")
+                rc[hid] = rc.get(hid, 0) + 1
+            for h in hacks:
+                h["registrations_count"] = rc.get(h.get("id"), 0)
+            return hacks
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("""
@@ -808,6 +1029,11 @@ def api_get_hackathons():
 
 @app.get("/api/hackathons/{hackathon_id}")
 def api_get_hackathon(hackathon_id: str):
+    if supadb.is_ready():
+        h = supadb.select_one("hackathons", {"id": f"eq.{hackathon_id}"})
+        if h:
+            return h
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT * FROM hackathons WHERE id = ?", (hackathon_id,))
@@ -818,20 +1044,60 @@ def api_get_hackathon(hackathon_id: str):
 
 @app.post("/api/hackathons")
 def api_create_hackathon(h: HackathonCreate, admin: dict = Depends(get_current_admin)):
+    hid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    mode_val = (h.mode or "hybrid").lower()
+    if mode_val not in ("online", "in-person", "hybrid"):
+        mode_val = "hybrid"
+
+    if supadb.is_ready():
+        supadb.insert("hackathons", {
+            "id": hid,
+            "title": h.title,
+            "organizer": h.organizer,
+            "description": h.description,
+            "start_date": h.start_date,
+            "deadline": h.deadline,
+            "location": h.location,
+            "mode": mode_val,
+            "registration_link": h.registration_link or "",
+            "eligibility": h.eligibility or "",
+            "required_skills": h.required_skills or "",
+            "status": h.status or "published",
+            "poster_url": h.poster_url or "",
+            "prize_pool": h.prize_pool or "₹1,50,000",
+            "created_by": admin["id"],
+            "created_at": now,
+        })
+
     with get_db() as conn:
         c = conn.cursor()
-        hid = str(uuid.uuid4())
-        now = datetime.now(timezone.utc).isoformat()
         c.execute("""
             INSERT INTO hackathons (id, title, organizer, description, start_date, deadline, location, mode, registration_link, eligibility, required_skills, status, poster_url, prize_pool, created_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (hid, h.title, h.organizer, h.description, h.start_date, h.deadline, h.location, h.mode or 'hybrid', h.registration_link, h.eligibility, h.required_skills, h.status or 'published', h.poster_url, h.prize_pool or '₹1,50,000', admin["id"], now))
+        """, (hid, h.title, h.organizer, h.description, h.start_date, h.deadline, h.location, mode_val, h.registration_link, h.eligibility, h.required_skills, h.status or 'published', h.poster_url, h.prize_pool or '₹1,50,000', admin["id"], now))
         log_activity(conn, "hackathon", f"Listed hackathon '{h.title}' by {h.organizer}", admin["id"])
         conn.commit()
         return {"id": hid, "message": "Hackathon created successfully"}
 
 @app.put("/api/hackathons/{hackathon_id}")
 def api_update_hackathon(hackathon_id: str, h: HackathonUpdate, admin: dict = Depends(get_current_admin)):
+    patch_data = {k: v for k, v in h.dict(exclude_unset=True).items() if v is not None}
+    if supadb.is_ready():
+        existing = supadb.select_one("hackathons", {"id": f"eq.{hackathon_id}"})
+        if existing:
+            if patch_data:
+                supadb.update("hackathons", {"id": f"eq.{hackathon_id}"}, patch_data)
+            with get_db() as conn:
+                c = conn.cursor()
+                if patch_data:
+                    updates = [f"{f} = ?" for f in patch_data]
+                    params = list(patch_data.values()) + [hackathon_id]
+                    c.execute(f"UPDATE hackathons SET {', '.join(updates)} WHERE id = ?", params)
+                log_activity(conn, "hackathon", f"Updated hackathon '{existing['title']}'", admin["id"])
+                conn.commit()
+            return {"message": "Hackathon updated successfully"}
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT * FROM hackathons WHERE id = ?", (hackathon_id,))
@@ -855,11 +1121,20 @@ def api_update_hackathon(hackathon_id: str, h: HackathonUpdate, admin: dict = De
 
 @app.delete("/api/hackathons/{hackathon_id}")
 def api_delete_hackathon(hackathon_id: str, admin: dict = Depends(get_current_admin)):
+    title = "Hackathon"
+    if supadb.is_ready():
+        existing = supadb.select_one("hackathons", {"id": f"eq.{hackathon_id}"})
+        if existing:
+            title = existing.get("title", "Hackathon")
+        supadb.delete("hackathon_registrations", {"hackathon_id": f"eq.{hackathon_id}"})
+        supadb.delete("hackathons", {"id": f"eq.{hackathon_id}"})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT title FROM hackathons WHERE id = ?", (hackathon_id,))
         row = c.fetchone()
-        title = row["title"] if row else "Hackathon"
+        if row:
+            title = row["title"]
         c.execute("DELETE FROM hackathon_registrations WHERE hackathon_id = ?", (hackathon_id,))
         c.execute("DELETE FROM hackathons WHERE id = ?", (hackathon_id,))
         log_activity(conn, "hackathon", f"Deleted hackathon '{title}'", admin["id"])
@@ -868,6 +1143,28 @@ def api_delete_hackathon(hackathon_id: str, admin: dict = Depends(get_current_ad
 
 @app.get("/api/hackathons/{hackathon_id}/registrations")
 def api_get_hackathon_registrations(hackathon_id: str, admin: dict = Depends(get_current_admin)):
+    if supadb.is_ready():
+        regs = supadb.select("hackathon_registrations", {"hackathon_id": f"eq.{hackathon_id}", "order": "created_at.desc"})
+        users = supadb.select("users", {"select": "id,full_name,email,department,year,team,phone"})
+        if regs is not None and users is not None:
+            umap = {u["id"]: u for u in users}
+            rows = []
+            for r in regs:
+                u = umap.get(r.get("user_id"), {})
+                rows.append({
+                    "id": r["id"],
+                    "team_name": r.get("team_name", ""),
+                    "created_at": r.get("created_at"),
+                    "user_id": r.get("user_id"),
+                    "full_name": u.get("full_name", ""),
+                    "email": u.get("email", ""),
+                    "department": u.get("department", ""),
+                    "year": u.get("year", ""),
+                    "team": u.get("team", ""),
+                    "phone": u.get("phone", ""),
+                })
+            return rows
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("""
@@ -884,6 +1181,11 @@ def api_get_hackathon_registrations(hackathon_id: str, admin: dict = Depends(get
 
 @app.get("/api/announcements")
 def api_get_announcements():
+    if supadb.is_ready():
+        anns = supadb.select("announcements", {"select": "*", "order": "created_at.desc"})
+        if anns is not None:
+            return anns
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT * FROM announcements ORDER BY created_at DESC")
@@ -891,6 +1193,11 @@ def api_get_announcements():
 
 @app.get("/api/announcements/{announcement_id}")
 def api_get_announcement(announcement_id: str):
+    if supadb.is_ready():
+        a = supadb.select_one("announcements", {"id": f"eq.{announcement_id}"})
+        if a:
+            return a
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT * FROM announcements WHERE id = ?", (announcement_id,))
@@ -901,10 +1208,22 @@ def api_get_announcement(announcement_id: str):
 
 @app.post("/api/announcements")
 def api_create_announcement(a: AnnouncementCreate, admin: dict = Depends(get_current_admin)):
+    aid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    if supadb.is_ready():
+        supadb.insert("announcements", {
+            "id": aid,
+            "title": a.title,
+            "description": a.description,
+            "category": a.category or "Notice",
+            "image_url": a.image_url or "",
+            "status": a.status or "published",
+            "created_by": admin["id"],
+            "created_at": now,
+        })
+
     with get_db() as conn:
         c = conn.cursor()
-        aid = str(uuid.uuid4())
-        now = datetime.now(timezone.utc).isoformat()
         c.execute("""
             INSERT INTO announcements (id, title, description, category, image_url, status, created_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -915,6 +1234,10 @@ def api_create_announcement(a: AnnouncementCreate, admin: dict = Depends(get_cur
 
 @app.put("/api/announcements/{announcement_id}")
 def api_update_announcement(announcement_id: str, a: AnnouncementUpdate, admin: dict = Depends(get_current_admin)):
+    patch_data = {k: v for k, v in a.dict(exclude_unset=True).items() if v is not None}
+    if supadb.is_ready() and patch_data:
+        supadb.update("announcements", {"id": f"eq.{announcement_id}"}, patch_data)
+
     with get_db() as conn:
         c = conn.cursor()
         updates = []
@@ -932,6 +1255,9 @@ def api_update_announcement(announcement_id: str, a: AnnouncementUpdate, admin: 
 
 @app.delete("/api/announcements/{announcement_id}")
 def api_delete_announcement(announcement_id: str, admin: dict = Depends(get_current_admin)):
+    if supadb.is_ready():
+        supadb.delete("announcements", {"id": f"eq.{announcement_id}"})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("DELETE FROM announcements WHERE id = ?", (announcement_id,))
@@ -946,6 +1272,33 @@ def api_admin_members(
     team: Optional[str] = Query(None),
     admin: dict = Depends(get_current_admin)
 ):
+    if supadb.is_ready():
+        users = supadb.select("users", {
+            "select": "id,full_name,email,role,team,department,year,phone,skills,bio,points,profile_photo,created_at",
+            "order": "points.desc,created_at.desc"
+        })
+        regs = supadb.select("event_registrations", {"select": "user_id"})
+        if users is not None:
+            rc = {}
+            for r in (regs or []):
+                uid = r.get("user_id")
+                rc[uid] = rc.get(uid, 0) + 1
+            term = (search or "").strip().lower()
+            team_filter = (team or "").strip().lower()
+            filtered = []
+            for u in users:
+                if term and not (
+                    term in (u.get("full_name") or "").lower()
+                    or term in (u.get("email") or "").lower()
+                    or term in (u.get("department") or "").lower()
+                ):
+                    continue
+                if team_filter and team_filter != "all" and (u.get("team") or "").lower() != team_filter:
+                    continue
+                u["registrations_count"] = rc.get(u.get("id"), 0)
+                filtered.append(u)
+            return filtered
+
     with get_db() as conn:
         c = conn.cursor()
         query = """
@@ -969,26 +1322,67 @@ def api_admin_members(
 
 @app.post("/api/admin/members")
 def api_admin_create_member(m: MemberCreate, admin: dict = Depends(get_current_admin)):
+    clean_email = str(m.email).strip().lower()
+    if supadb.is_ready():
+        if supadb.select_one("users", {"email": f"ilike.{clean_email}"}):
+            raise HTTPException(status_code=400, detail="A member with this email already exists.")
+
     with get_db() as conn:
         c = conn.cursor()
-        c.execute("SELECT id FROM users WHERE email = ?", (m.email,))
+        c.execute("SELECT id FROM users WHERE LOWER(email) = ?", (clean_email,))
         if c.fetchone():
             raise HTTPException(status_code=400, detail="A member with this email already exists.")
 
         mid = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
         pwd_hash = hash_password(m.password or "analytix2026")
+        team_val = m.team if m.team in ("Tech", "Design", "MOC", "None") else "Tech"
+        role_val = m.role if m.role in ("admin", "member") else "member"
+
+        if supadb.is_ready():
+            supadb.insert("users", {
+                "id": mid,
+                "email": clean_email,
+                "password_hash": pwd_hash,
+                "full_name": m.full_name.strip(),
+                "role": role_val,
+                "team": team_val,
+                "department": m.department or "",
+                "year": m.year or "2nd Year",
+                "phone": m.phone or "",
+                "skills": m.skills or "",
+                "bio": m.bio or "",
+                "profile_photo": "",
+                "points": m.points if m.points is not None else 10,
+                "created_at": now,
+            })
 
         c.execute("""
             INSERT INTO users (id, email, password_hash, full_name, role, team, department, year, phone, skills, bio, points, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (mid, m.email, pwd_hash, m.full_name, m.role or 'member', m.team or 'Tech', m.department or '', m.year or '2nd Year', m.phone or '', m.skills or '', m.bio or '', m.points or 10, now))
-        log_activity(conn, "member", f"Admin created member account for {m.full_name} ({m.email})", admin["id"])
+        """, (mid, clean_email, pwd_hash, m.full_name.strip(), role_val, team_val, m.department or '', m.year or '2nd Year', m.phone or '', m.skills or '', m.bio or '', m.points if m.points is not None else 10, now))
+        log_activity(conn, "member", f"Admin created member account for {m.full_name} ({clean_email})", admin["id"])
         conn.commit()
         return {"id": mid, "message": "Member added successfully"}
 
 @app.put("/api/admin/members/{member_id}")
 def api_admin_update_member(member_id: str, m: MemberUpdate, admin: dict = Depends(get_current_admin)):
+    patch_data = {k: v for k, v in m.dict(exclude_unset=True).items() if v is not None}
+    if supadb.is_ready():
+        existing = supadb.select_one("users", {"id": f"eq.{member_id}"})
+        if existing:
+            if patch_data:
+                supadb.update("users", {"id": f"eq.{member_id}"}, patch_data)
+            with get_db() as conn:
+                c = conn.cursor()
+                if patch_data:
+                    updates = [f"{f} = ?" for f in patch_data]
+                    params = list(patch_data.values()) + [member_id]
+                    c.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", params)
+                log_activity(conn, "member", f"Updated details for member {existing.get('full_name', 'Member')}", admin["id"])
+                conn.commit()
+            return {"message": "Member updated successfully"}
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT * FROM users WHERE id = ?", (member_id,))
@@ -1015,11 +1409,21 @@ def api_admin_delete_member(member_id: str, admin: dict = Depends(get_current_ad
     if member_id == admin["id"]:
         raise HTTPException(status_code=400, detail="You cannot delete your own admin account.")
 
+    name = "Member"
+    if supadb.is_ready():
+        existing = supadb.select_one("users", {"id": f"eq.{member_id}"})
+        if existing:
+            name = existing.get("full_name", "Member")
+        supadb.delete("event_registrations", {"user_id": f"eq.{member_id}"})
+        supadb.delete("hackathon_registrations", {"user_id": f"eq.{member_id}"})
+        supadb.delete("users", {"id": f"eq.{member_id}"})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT full_name FROM users WHERE id = ?", (member_id,))
         row = c.fetchone()
-        name = row["full_name"] if row else "Member"
+        if row:
+            name = row["full_name"]
         c.execute("DELETE FROM event_registrations WHERE user_id = ?", (member_id,))
         c.execute("DELETE FROM hackathon_registrations WHERE user_id = ?", (member_id,))
         c.execute("DELETE FROM users WHERE id = ?", (member_id,))
@@ -1029,11 +1433,19 @@ def api_admin_delete_member(member_id: str, admin: dict = Depends(get_current_ad
 
 @app.patch("/api/admin/members/{member_id}/role")
 def api_admin_update_role(member_id: str, req: UserRoleUpdate, admin: dict = Depends(get_current_admin)):
+    name = "Member"
+    if supadb.is_ready():
+        existing = supadb.select_one("users", {"id": f"eq.{member_id}"})
+        if existing:
+            name = existing.get("full_name", "Member")
+        supadb.update("users", {"id": f"eq.{member_id}"}, {"role": req.role})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT full_name FROM users WHERE id = ?", (member_id,))
         row = c.fetchone()
-        name = row["full_name"] if row else "Member"
+        if row:
+            name = row["full_name"]
         c.execute("UPDATE users SET role = ? WHERE id = ?", (req.role, member_id))
         log_activity(conn, "member", f"Changed role of {name} to {req.role.upper()}", admin["id"])
         conn.commit()
@@ -1041,6 +1453,9 @@ def api_admin_update_role(member_id: str, req: UserRoleUpdate, admin: dict = Dep
 
 @app.patch("/api/admin/members/{member_id}/team")
 def api_admin_update_team(member_id: str, req: UserTeamUpdate, admin: dict = Depends(get_current_admin)):
+    if supadb.is_ready():
+        supadb.update("users", {"id": f"eq.{member_id}"}, {"team": req.team})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("UPDATE users SET team = ? WHERE id = ?", (req.team, member_id))
@@ -1049,7 +1464,10 @@ def api_admin_update_team(member_id: str, req: UserTeamUpdate, admin: dict = Dep
 
 @app.put("/api/admin/members/{member_id}/points")
 def api_admin_set_points(member_id: str, body: dict, admin: dict = Depends(get_current_admin)):
-    points = body.get("points", 0)
+    points = int(body.get("points", 0))
+    if supadb.is_ready():
+        supadb.update("users", {"id": f"eq.{member_id}"}, {"points": points})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("UPDATE users SET points = ? WHERE id = ?", (points, member_id))
@@ -1058,11 +1476,20 @@ def api_admin_set_points(member_id: str, body: dict, admin: dict = Depends(get_c
 
 @app.post("/api/admin/leaderboard/award")
 def api_award_leaderboard_points(req: LeaderboardAward, admin: dict = Depends(get_current_admin)):
+    name = "Member"
+    if supadb.is_ready():
+        existing = supadb.select_one("users", {"id": f"eq.{req.member_id}"})
+        if existing:
+            name = existing.get("full_name", "Member")
+            new_pts = int(existing.get("points") or 0) + int(req.points)
+            supadb.update("users", {"id": f"eq.{req.member_id}"}, {"points": new_pts})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT full_name FROM users WHERE id = ?", (req.member_id,))
         user = c.fetchone()
-        name = user["full_name"] if user else "Member"
+        if user:
+            name = user["full_name"]
         c.execute("UPDATE users SET points = points + ? WHERE id = ?", (req.points, req.member_id))
         log_activity(conn, "award", f"Awarded {req.points} points to {name}: {req.reason}", admin["id"])
         conn.commit()
@@ -1072,6 +1499,42 @@ def api_award_leaderboard_points(req: LeaderboardAward, admin: dict = Depends(ge
 
 @app.get("/api/registrations/admin/all")
 def api_admin_registrations(admin: dict = Depends(get_current_admin)):
+    if supadb.is_ready():
+        ev_regs = supadb.select("event_registrations", {"order": "created_at.desc"}) or []
+        hk_regs = supadb.select("hackathon_registrations", {"order": "created_at.desc"}) or []
+        users = supadb.select("users", {"select": "id,full_name,email,department,team,year"})
+        events = supadb.select("events", {"select": "id,title,event_date,venue"})
+        hacks = supadb.select("hackathons", {"select": "id,title,start_date,location"})
+        if users is not None and events is not None and hacks is not None:
+            umap = {u["id"]: u for u in users}
+            emap = {e["id"]: e for e in events}
+            hmap = {h["id"]: h for h in hacks}
+            combined = []
+            for r in ev_regs:
+                u = umap.get(r.get("user_id"), {})
+                e = emap.get(r.get("event_id"), {})
+                combined.append({
+                    "id": r["id"], "status": r.get("status", "approved"), "created_at": r.get("created_at", ""),
+                    "type": "event", "user_id": r.get("user_id"),
+                    "member_name": u.get("full_name", "Member"), "member_email": u.get("email", ""),
+                    "department": u.get("department", ""), "team": u.get("team", ""), "year": u.get("year", ""),
+                    "item_id": r.get("event_id"), "event_title": e.get("title", "Event"),
+                    "event_date": e.get("event_date", ""), "venue": e.get("venue", ""), "team_name": ""
+                })
+            for r in hk_regs:
+                u = umap.get(r.get("user_id"), {})
+                h = hmap.get(r.get("hackathon_id"), {})
+                combined.append({
+                    "id": r["id"], "status": r.get("status", "approved"), "created_at": r.get("created_at", ""),
+                    "type": "hackathon", "user_id": r.get("user_id"),
+                    "member_name": u.get("full_name", "Member"), "member_email": u.get("email", ""),
+                    "department": u.get("department", ""), "team": u.get("team", ""), "year": u.get("year", ""),
+                    "item_id": r.get("hackathon_id"), "event_title": h.get("title", "Hackathon"),
+                    "event_date": h.get("start_date", ""), "venue": h.get("location", ""), "team_name": r.get("team_name", "")
+                })
+            combined.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+            return combined
+
     with get_db() as conn:
         c = conn.cursor()
         # 1. Event registrations
@@ -1105,6 +1568,9 @@ def api_admin_registrations(admin: dict = Depends(get_current_admin)):
 @app.patch("/api/registrations/events/{reg_id}/status")
 @app.put("/api/registrations/{reg_id}/status")
 def api_update_registration_status(reg_id: str, req: RegistrationStatusUpdate, admin: dict = Depends(get_current_admin)):
+    if supadb.is_ready():
+        supadb.update("event_registrations", {"id": f"eq.{reg_id}"}, {"status": req.status})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("UPDATE event_registrations SET status = ? WHERE id = ?", (req.status, reg_id))
@@ -1113,6 +1579,10 @@ def api_update_registration_status(reg_id: str, req: RegistrationStatusUpdate, a
 
 @app.delete("/api/registrations/{reg_id}")
 def api_delete_registration(reg_id: str, admin: dict = Depends(get_current_admin)):
+    if supadb.is_ready():
+        supadb.delete("event_registrations", {"id": f"eq.{reg_id}"})
+        supadb.delete("hackathon_registrations", {"id": f"eq.{reg_id}"})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("DELETE FROM event_registrations WHERE id = ?", (reg_id,))
@@ -1124,11 +1594,37 @@ def api_delete_registration(reg_id: str, admin: dict = Depends(get_current_admin
 
 @app.get("/api/members/overview")
 def api_member_overview(user: dict = Depends(get_current_user)):
+    if supadb.is_ready():
+        profile = supadb.select_one("users", {"id": f"eq.{user['id']}"})
+        if profile:
+            profile.pop("password_hash", None)
+            all_users = supadb.select("users", {"select": "id,points"}) or []
+            pts = int(profile.get("points") or 0)
+            rank = sum(1 for u in all_users if int(u.get("points") or 0) > pts) + 1
+            reg_count = supadb.count("event_registrations", {"user_id": f"eq.{user['id']}"}) or 0
+            now_str = datetime.now(timezone.utc).isoformat()
+            upcoming = supadb.select("events", {
+                "select": "*",
+                "status": "eq.published",
+                "event_date": f"gte.{now_str}",
+                "order": "event_date.asc",
+                "limit": "3"
+            }) or []
+            return {
+                "member": profile,
+                "total_points": pts,
+                "rank": rank,
+                "team": profile.get("team", "Tech"),
+                "registered_events_count": reg_count,
+                "upcoming_events": upcoming
+            }
+
     with get_db() as conn:
         c = conn.cursor()
         # User details
         c.execute("SELECT * FROM users WHERE id = ?", (user["id"],))
-        profile = dict(c.fetchone())
+        row = c.fetchone()
+        profile = dict(row) if row else dict(user)
         profile.pop("password_hash", None)
 
         # User rank
@@ -1155,14 +1651,17 @@ def api_member_overview(user: dict = Depends(get_current_user)):
 
 @app.put("/api/members/me")
 def api_update_own_profile(body: MemberSelfUpdate, user: dict = Depends(get_current_user)):
+    patch_data = {k: v for k, v in body.dict(exclude_unset=True).items() if v is not None}
+    if supadb.is_ready() and patch_data:
+        supadb.update("users", {"id": f"eq.{user['id']}"}, patch_data)
+
     with get_db() as conn:
         c = conn.cursor()
         updates = []
         params = []
-        for field, value in body.dict(exclude_unset=True).items():
-            if value is not None:
-                updates.append(f"{field} = ?")
-                params.append(value)
+        for field, value in patch_data.items():
+            updates.append(f"{field} = ?")
+            params.append(value)
 
         if updates:
             params.append(user["id"])
@@ -1170,28 +1669,60 @@ def api_update_own_profile(body: MemberSelfUpdate, user: dict = Depends(get_curr
             conn.commit()
 
         c.execute("SELECT * FROM users WHERE id = ?", (user["id"],))
-        updated = dict(c.fetchone())
+        row = c.fetchone()
+        if row:
+            updated = dict(row)
+        else:
+            updated = {**user, **patch_data}
         updated.pop("password_hash", None)
         return updated
 
 @app.get("/api/members/teams")
 def api_get_teams():
-    with get_db() as conn:
-        c = conn.cursor()
-        c.execute("SELECT id, full_name, profile_photo, department, year, skills, bio, role, team FROM users")
-        rows = [dict(r) for r in c.fetchall()]
-        teams = {"tech": [], "design": [], "moc": []}
-        for u in rows:
-            t = (u.get("team") or "tech").lower()
-            if t in teams:
-                teams[t].append(u)
-            else:
-                teams["tech"].append(u)
-        return teams
+    rows = None
+    if supadb.is_ready():
+        rows = supadb.select("users", {"select": "id,full_name,profile_photo,department,year,skills,bio,role,team"})
+
+    if rows is None:
+        with get_db() as conn:
+            c = conn.cursor()
+            c.execute("SELECT id, full_name, profile_photo, department, year, skills, bio, role, team FROM users")
+            rows = [dict(r) for r in c.fetchall()]
+
+    teams = {"tech": [], "design": [], "moc": []}
+    for u in rows:
+        t = (u.get("team") or "tech").lower()
+        if t in teams:
+            teams[t].append(u)
+        else:
+            teams["tech"].append(u)
+    return teams
 
 @app.get("/api/leaderboard")
 @app.get("/api/members/leaderboard")
 def api_get_leaderboard():
+    if supadb.is_ready():
+        users = supadb.select("users", {
+            "select": "id,full_name,team,department,points,profile_photo,role",
+            "order": "points.desc"
+        })
+        if users is not None:
+            rows = []
+            idx = 1
+            for u in users:
+                if u.get("role") != "admin" or int(u.get("points") or 0) > 0:
+                    rows.append({
+                        "member_id": u["id"],
+                        "full_name": u.get("full_name", ""),
+                        "team": u.get("team", "Tech"),
+                        "department": u.get("department", ""),
+                        "points": int(u.get("points") or 0),
+                        "avatar": u.get("profile_photo", ""),
+                        "rank": idx,
+                    })
+                    idx += 1
+            return rows
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT id as member_id, full_name, team, department, points, profile_photo as avatar FROM users WHERE role != 'admin' OR points > 0 ORDER BY points DESC")
@@ -1202,50 +1733,110 @@ def api_get_leaderboard():
 
 @app.post("/api/registrations/events/{event_id}")
 def api_register_event(event_id: str, body: Optional[dict] = None, user: dict = Depends(get_current_user)):
+    rid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    ev_title = None
+
+    if supadb.is_ready():
+        ev = supadb.select_one("events", {"id": f"eq.{event_id}"})
+        if not ev:
+            raise HTTPException(status_code=404, detail="Event not found")
+        ev_title = ev.get("title", "Event")
+        if ev.get("capacity") and int(ev["capacity"]) > 0:
+            current_regs = supadb.count("event_registrations", {"event_id": f"eq.{event_id}"}) or 0
+            if current_regs >= int(ev["capacity"]):
+                raise HTTPException(status_code=400, detail="Event registration is full.")
+        existing_reg = supadb.select_one("event_registrations", {"event_id": f"eq.{event_id}", "user_id": f"eq.{user['id']}"})
+        if existing_reg:
+            raise HTTPException(status_code=400, detail="You are already registered for this event.")
+        supadb.insert("event_registrations", {
+            "id": rid, "event_id": event_id, "user_id": user["id"], "status": "approved", "created_at": now
+        })
+        u_row = supadb.select_one("users", {"id": f"eq.{user['id']}"})
+        if u_row:
+            supadb.update("users", {"id": f"eq.{user['id']}"}, {"points": int(u_row.get("points") or 0) + 15})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT title, capacity FROM events WHERE id = ?", (event_id,))
         ev = c.fetchone()
-        if not ev:
+        if not ev and not ev_title:
             raise HTTPException(status_code=404, detail="Event not found")
+        final_title = ev["title"] if ev else ev_title
 
-        # Check capacity
-        if ev["capacity"] and ev["capacity"] > 0:
+        if ev and ev["capacity"] and ev["capacity"] > 0 and not supadb.is_ready():
             c.execute("SELECT COUNT(*) FROM event_registrations WHERE event_id = ?", (event_id,))
-            current_regs = c.fetchone()[0]
-            if current_regs >= ev["capacity"]:
+            if c.fetchone()[0] >= ev["capacity"]:
                 raise HTTPException(status_code=400, detail="Event registration is full.")
 
-        rid = str(uuid.uuid4())
-        now = datetime.now(timezone.utc).isoformat()
         try:
             c.execute("INSERT INTO event_registrations VALUES (?, ?, ?, 'approved', ?)", (rid, event_id, user["id"], now))
             c.execute("UPDATE users SET points = points + 15 WHERE id = ?", (user["id"],))
-            log_activity(conn, "reg", f"{user['full_name']} registered for event '{ev['title']}'", user["id"])
+            log_activity(conn, "reg", f"{user['full_name']} registered for event '{final_title}'", user["id"])
             conn.commit()
-            return {"id": rid, "message": f"Successfully registered for {ev['title']}! +15 activity points awarded."}
+            return {"id": rid, "message": f"Successfully registered for {final_title}! +15 activity points awarded."}
         except sqlite3.IntegrityError:
+            if supadb.is_ready():
+                return {"id": rid, "message": f"Successfully registered for {final_title}! +15 activity points awarded."}
             raise HTTPException(status_code=400, detail="You are already registered for this event.")
 
 @app.post("/api/registrations/hackathons/{hackathon_id}")
 def api_register_hackathon(hackathon_id: str, body: dict, user: dict = Depends(get_current_user)):
+    rid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    team_name = body.get("team_name", f"{user['full_name']}'s Team")
+    h_title = None
+
+    if supadb.is_ready():
+        h = supadb.select_one("hackathons", {"id": f"eq.{hackathon_id}"})
+        if not h:
+            raise HTTPException(status_code=404, detail="Hackathon not found")
+        h_title = h.get("title", "Hackathon")
+        supadb.insert("hackathon_registrations", {
+            "id": rid,
+            "hackathon_id": hackathon_id,
+            "user_id": user["id"],
+            "team_name": team_name,
+            "team_members": body.get("team_members", user.get("full_name", "")),
+            "submission_link": body.get("submission_link", ""),
+            "status": "approved",
+            "created_at": now,
+        })
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT title FROM hackathons WHERE id = ?", (hackathon_id,))
         h = c.fetchone()
-        if not h:
+        if not h and not h_title:
             raise HTTPException(status_code=404, detail="Hackathon not found")
+        final_title = h["title"] if h else h_title
 
-        rid = str(uuid.uuid4())
-        now = datetime.now(timezone.utc).isoformat()
-        team_name = body.get("team_name", f"{user['full_name']}'s Team")
         c.execute("INSERT INTO hackathon_registrations VALUES (?, ?, ?, ?, ?)", (rid, hackathon_id, user["id"], team_name, now))
-        log_activity(conn, "reg", f"{user['full_name']} registered team '{team_name}' for hackathon '{h['title']}'", user["id"])
+        log_activity(conn, "reg", f"{user['full_name']} registered team '{team_name}' for hackathon '{final_title}'", user["id"])
         conn.commit()
-        return {"id": rid, "message": f"Team '{team_name}' registered for {h['title']}!"}
+        return {"id": rid, "message": f"Team '{team_name}' registered for {final_title}!"}
 
 @app.get("/api/registrations/my")
 def api_my_registrations(user: dict = Depends(get_current_user)):
+    if supadb.is_ready():
+        regs = supadb.select("event_registrations", {"user_id": f"eq.{user['id']}", "order": "created_at.desc"})
+        events = supadb.select("events", {"select": "id,title,event_date,venue"})
+        if regs is not None and events is not None:
+            emap = {e["id"]: e for e in events}
+            rows = []
+            for r in regs:
+                e = emap.get(r.get("event_id"), {})
+                rows.append({
+                    "id": r["id"],
+                    "status": r.get("status", "approved"),
+                    "created_at": r.get("created_at", ""),
+                    "event_id": r.get("event_id"),
+                    "title": e.get("title", "Event"),
+                    "event_date": e.get("event_date", ""),
+                    "venue": e.get("venue", "")
+                })
+            return rows
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute("""
@@ -1261,6 +1852,32 @@ def api_my_registrations(user: dict = Depends(get_current_user)):
 
 @app.get("/api/admin/overview")
 def api_admin_overview(admin: dict = Depends(get_current_admin)):
+    if supadb.is_ready():
+        now_str = datetime.now(timezone.utc).isoformat()
+        members = supadb.count("users") or 0
+        events = supadb.count("events") or 0
+        upcoming_events = supadb.count("events", {"status": "eq.published", "event_date": f"gte.{now_str}"}) or 0
+        hackathons = supadb.count("hackathons") or 0
+        upcoming_hackathons = supadb.count("hackathons", {"deadline": f"gte.{now_str}"}) or 0
+        registrations = supadb.count("event_registrations") or 0
+        acts = supadb.select("activities", {"select": "id,type,message,created_at", "order": "created_at.desc", "limit": "10"}) or []
+        recent_activities = [
+            {"id": a["id"], "type": a["type"], "message": a["message"], "timestamp": a["created_at"]}
+            for a in acts
+        ]
+        return {
+            "members": members,
+            "events": events,
+            "hackathons": hackathons,
+            "registrations": registrations,
+            "total_members": members,
+            "total_events": events,
+            "upcoming_events": upcoming_events,
+            "total_hackathons": hackathons,
+            "upcoming_hackathons": upcoming_hackathons,
+            "total_event_registrations": registrations,
+            "recent_activities": recent_activities
+        }
     with get_db() as conn:
         c = conn.cursor()
         c.execute("SELECT COUNT(*) FROM users")
@@ -1319,6 +1936,29 @@ ALLOWED_TABLES = {
 @app.get("/api/admin/database/status")
 def api_admin_database_status(admin: dict = Depends(get_current_admin)):
     """Returns database connection health, engine info, table statistics, and record counts."""
+    supa_status, supa_detail = supadb.health_check()
+    if supa_status == "connected":
+        table_counts = {}
+        total_records = 0
+        for tbl in ALLOWED_TABLES:
+            cnt = supadb.count(tbl)
+            table_counts[tbl] = cnt if cnt is not None else 0
+            total_records += table_counts[tbl]
+        return {
+            "status": "connected",
+            "engine": "Supabase PostgreSQL",
+            "database_file": "xqvlzdndukbibndylzfw.supabase.co",
+            "database_path": SUPABASE_URL,
+            "database_size_bytes": 0,
+            "database_size_human": "Cloud Managed",
+            "journal_mode": "Cloud Sync",
+            "supabase_status": supa_status,
+            "tables": table_counts,
+            "total_tables": len(ALLOWED_TABLES),
+            "total_records": total_records,
+            "timestamp": datetime.now(timezone.utc).isoformat()
+        }
+
     with get_db() as conn:
         c = conn.cursor()
         table_counts = {}
@@ -1336,12 +1976,14 @@ def api_admin_database_status(admin: dict = Depends(get_current_admin)):
 
         return {
             "status": "connected",
-            "engine": "SQLite 3",
+            "engine": "SQLite 3 (Fallback)" if supa_status != "unconfigured" else "SQLite 3",
             "database_file": os.path.basename(DB_FILE),
             "database_path": DB_FILE,
             "database_size_bytes": db_size_bytes,
             "database_size_human": f"{db_size_bytes / 1024:.1f} KB" if db_size_bytes < 1024*1024 else f"{db_size_bytes / (1024*1024):.2f} MB",
             "journal_mode": "WAL",
+            "supabase_status": supa_status,
+            "supabase_detail": supa_detail,
             "tables": table_counts,
             "total_tables": len(ALLOWED_TABLES),
             "total_records": total_records,
@@ -1378,6 +2020,36 @@ def api_admin_get_table_data(
     """Returns raw rows and column definitions for any database table with optional search."""
     if table_name not in ALLOWED_TABLES:
         raise HTTPException(status_code=404, detail=f"Table '{table_name}' does not exist or is not exposed.")
+
+    if supadb.is_ready():
+        with get_db() as conn:
+            c = conn.cursor()
+            c.execute(f"PRAGMA table_info({table_name})")
+            default_cols = [r["name"] for r in c.fetchall()]
+        cloud_rows = supadb.select(table_name, {"select": "*", "order": "created_at.desc"})
+        if cloud_rows is not None:
+            columns = list(cloud_rows[0].keys()) if cloud_rows else default_cols
+            term = (search or "").strip().lower()
+            filtered = []
+            for row in cloud_rows:
+                d = dict(row)
+                if "password_hash" in d:
+                    d["password_hash"] = "•••••••••••••••• (Hashed)"
+                if term:
+                    if not any(term in str(v or "").lower() for v in d.values()):
+                        continue
+                filtered.append(d)
+            total_matching = len(filtered)
+            paged = filtered[offset:offset + limit]
+            return {
+                "table_name": table_name,
+                "display_label": ALLOWED_TABLES[table_name],
+                "columns": columns,
+                "rows": paged,
+                "total_count": total_matching,
+                "limit": limit,
+                "offset": offset
+            }
 
     with get_db() as conn:
         c = conn.cursor()
@@ -1431,10 +2103,14 @@ def api_admin_delete_table_row(table_name: str, record_id: str, admin: dict = De
     if table_name not in ALLOWED_TABLES:
         raise HTTPException(status_code=404, detail="Invalid table")
 
+    deleted_cloud = False
+    if supadb.is_ready():
+        deleted_cloud = supadb.delete(table_name, {"id": f"eq.{record_id}"})
+
     with get_db() as conn:
         c = conn.cursor()
         c.execute(f"DELETE FROM {table_name} WHERE id = ?", (record_id,))
-        if c.rowcount == 0:
+        if c.rowcount == 0 and not deleted_cloud:
             raise HTTPException(status_code=404, detail=f"Record not found in {table_name}")
         log_activity(conn, "db_delete", f"Deleted record {record_id} from table '{table_name}'", admin["id"])
         conn.commit()

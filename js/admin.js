@@ -14,6 +14,7 @@ let cachedHackathons = [];
 let cachedRegistrations = [];
 let cachedAnnouncements = [];
 let eventsSortAsc = true;
+let activeKinobiTab = 'events';
 
 document.addEventListener('DOMContentLoaded', async () => {
   // 1. Enforce Strict Admin RBAC Guard
@@ -41,6 +42,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   } catch (err) {
     console.warn('Default tab load warning:', err);
   }
+
+  // 4. Auto-refresh live directory/overview views every 20s so new signups appear automatically
+  setInterval(() => {
+    if (document.hidden) return;
+    if (document.querySelector('.kinobi-modal-backdrop.active') || document.querySelector('.dot-dropdown.open')) return;
+    if (activeKinobiTab === 'members') loadMembers();
+    else if (activeKinobiTab === 'overview') loadOverview();
+    else if (activeKinobiTab === 'applications') loadRegistrations();
+    else if (activeKinobiTab === 'leaderboard') loadLeaderboard();
+  }, 20000);
 });
 
 /**
@@ -72,6 +83,7 @@ function toggleNavGroup(headerEl) {
 }
 
 function switchKinobiTab(tabName) {
+  activeKinobiTab = tabName;
   // Update sidebar active link
   document.querySelectorAll('.kinobi-nav-item').forEach(i => i.classList.remove('active'));
   const activeLink = document.querySelector(`.kinobi-nav-item[data-tab="${tabName}"]`);
@@ -1418,6 +1430,15 @@ async function loadDatabaseExplorer() {
         }
         if (desc) {
           desc.innerHTML = `Project: <strong style="color: #fff;">xqvlzdndukbibndylzfw</strong> · Tables active & synced`;
+        }
+      } else if (supa && supa.status === 'paused') {
+        if (pill) {
+          pill.style.background = '#ef4444';
+          pill.style.color = '#ffffff';
+          pill.textContent = '⏸️ PROJECT PAUSED — RESUME REQUIRED';
+        }
+        if (desc) {
+          desc.innerHTML = `Project <strong style="color: #fff;">xqvlzdndukbibndylzfw</strong> is paused in Supabase. Open Supabase Dashboard & click <strong>Resume project</strong> for permanent cloud sync.`;
         }
       } else if (supa && supa.status === 'tables_pending') {
         if (pill) {
