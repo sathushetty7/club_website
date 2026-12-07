@@ -5,7 +5,7 @@
  *        Deep Violet (#24133F), Cosmic Gold (#C18B49), White (#F7F5FF)
  */
 
-.apple-auth-wrapper, .auth-wrapper {
+.club-auth-wrapper, .auth-wrapper {
   min-height: calc(100vh - 100px);
   display: flex;
   flex-direction: column;
@@ -16,7 +16,7 @@
   position: relative;
 }
 
-.apple-auth-card, .auth-box {
+.club-auth-card, .auth-box {
   width: 100%;
   max-width: 460px;
   background: var(--surface);
@@ -34,7 +34,7 @@
   max-width: 580px;
 }
 
-.apple-logo-badge, .auth-logo {
+.club-logo-badge, .auth-logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -50,14 +50,14 @@
   box-shadow: 0 4px 16px var(--accent-glow);
 }
 
-.apple-logo-badge img, .auth-logo img {
+.club-logo-badge img, .auth-logo img {
   width: 100%;
   height: 100%;
   border-radius: inherit;
   display: block;
 }
 
-.apple-auth-title, .auth-title {
+.club-auth-title, .auth-title {
   font-size: 1.6rem;
   font-weight: 800;
   color: #F7F5FF;
@@ -65,7 +65,7 @@
   margin-bottom: 8px;
 }
 
-.apple-auth-subtitle, .auth-subtitle {
+.club-auth-subtitle, .auth-subtitle {
   color: var(--text-secondary);
   font-size: 0.92rem;
   margin-bottom: 24px;
@@ -95,7 +95,7 @@
 }
 
 /* Unified input containers */
-.apple-input-container {
+.club-input-container {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-card);
@@ -105,22 +105,22 @@
   margin-bottom: 20px;
 }
 
-.apple-input-container:focus-within {
+.club-input-container:focus-within {
   border-color: var(--starlight-lavender);
   box-shadow: 0 0 0 3px rgba(73, 49, 124, 0.35);
 }
 
-.apple-field-row {
+.club-field-row {
   position: relative;
   display: flex;
   align-items: center;
 }
 
-.apple-field-row:first-child:not(:last-child) {
+.club-field-row:first-child:not(:last-child) {
   border-bottom: 1px solid var(--line);
 }
 
-.apple-input {
+.club-input {
   width: 100%;
   padding: 14px 44px 14px 16px;
   border: none !important;
@@ -131,11 +131,11 @@
   font-family: inherit;
 }
 
-.apple-input::placeholder {
+.club-input::placeholder {
   color: var(--muted);
 }
 
-.apple-field-icon {
+.club-field-icon {
   position: absolute;
   right: 16px;
   font-size: 1.1rem;
@@ -143,7 +143,7 @@
   pointer-events: none;
 }
 
-.apple-pwd-toggle {
+.club-pwd-toggle {
   position: absolute;
   right: 12px;
   background: none;
@@ -156,28 +156,28 @@
   color: var(--text-secondary);
 }
 
-.apple-pwd-toggle:hover {
+.club-pwd-toggle:hover {
   opacity: 1;
 }
 
-.apple-forgot-row {
+.club-forgot-row {
   display: flex;
   justify-content: flex-end;
   margin-bottom: 24px;
 }
 
-.apple-forgot-link {
+.club-forgot-link {
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--starlight-lavender);
   transition: color var(--transition-fast);
 }
 
-.apple-forgot-link:hover {
+.club-forgot-link:hover {
   color: #F7F5FF;
 }
 
-.apple-btn-submit {
+.club-btn-submit {
   width: 100%;
   display: flex;
   align-items: center;
@@ -195,30 +195,30 @@
   transition: background var(--transition-fast), transform var(--transition-fast);
 }
 
-.apple-btn-submit:hover {
+.club-btn-submit:hover {
   background: linear-gradient(135deg, #5c3e9c 0%, #2c174d 100%);
   transform: translateY(-1px);
 }
 
-.apple-btn-submit:disabled {
+.club-btn-submit:disabled {
   opacity: 0.65;
   cursor: not-allowed;
   transform: none;
 }
 
-.apple-footer-link {
+.club-footer-link {
   margin-top: 24px;
   font-size: 0.88rem;
   color: var(--text-secondary);
 }
 
-.apple-footer-link a {
+.club-footer-link a {
   color: var(--starlight-lavender);
   font-weight: 600;
   transition: color var(--transition-fast);
 }
 
-.apple-footer-link a:hover {
+.club-footer-link a:hover {
   color: #F7F5FF;
 }
 

@@ -214,7 +214,7 @@ const Auth = {
       }
     });
 
-    // Public navbar actions dynamic update: Apple Layout Account Menu
+    // Public navbar actions dynamic update: Account Menu
     const navAuthActions = document.getElementById('nav-auth-actions');
     if (navAuthActions) {
       const targetDashboard = user.role === 'admin' ? 'admin-dashboard.html' : 'member-dashboard.html';
@@ -223,29 +223,29 @@ const Auth = {
         : initial;
 
       navAuthActions.innerHTML = `
-        <div class="apple-account-menu" id="apple-account-menu">
-          <button type="button" class="apple-account-pill" onclick="window.toggleAppleAccountMenu(event)" aria-label="Account Menu">
-            <div class="apple-account-avatar">${avatarContent}</div>
+        <div class="club-account-menu" id="club-account-menu">
+          <button type="button" class="club-account-pill" onclick="window.toggleAccountMenu(event)" aria-label="Account Menu">
+            <div class="club-account-avatar">${avatarContent}</div>
             <span class="user-display-name">${user.full_name.split(' ')[0]}</span>
-            <span class="apple-chevron">▼</span>
+            <span class="club-chevron">▼</span>
           </button>
-          <div class="apple-dropdown">
-            <div class="apple-dropdown-user">
-              <div class="apple-dropdown-name">${API.escapeHtml(user.full_name)}</div>
-              <div class="apple-dropdown-email">${API.escapeHtml(user.email)}</div>
-              <div class="apple-dropdown-badges">
-                <span class="apple-badge">${(user.role || 'MEMBER').toUpperCase()}</span>
-                <span class="apple-badge" style="background: rgba(73, 49, 124, 0.25); color: var(--starlight-lavender); border: 1px solid rgba(185, 167, 232, 0.2);">TEAM: ${(user.team || 'None').toUpperCase()}</span>
+          <div class="club-dropdown">
+            <div class="club-dropdown-user">
+              <div class="club-dropdown-name">${API.escapeHtml(user.full_name)}</div>
+              <div class="club-dropdown-email">${API.escapeHtml(user.email)}</div>
+              <div class="club-dropdown-badges">
+                <span class="club-badge">${(user.role || 'MEMBER').toUpperCase()}</span>
+                <span class="club-badge" style="background: rgba(73, 49, 124, 0.25); color: var(--starlight-lavender); border: 1px solid rgba(185, 167, 232, 0.2);">TEAM: ${(user.team || 'None').toUpperCase()}</span>
               </div>
             </div>
-            <div class="apple-dropdown-divider"></div>
-            <a href="${targetDashboard}" class="apple-dropdown-item">
-              <span class="apple-item-icon">📊</span>
+            <div class="club-dropdown-divider"></div>
+            <a href="${targetDashboard}" class="club-dropdown-item">
+              <span class="club-item-icon">📊</span>
               <span>Dashboard</span>
             </a>
-            <div class="apple-dropdown-divider"></div>
-            <button type="button" onclick="Auth.logout()" class="apple-dropdown-item apple-dropdown-item-danger">
-              <span class="apple-item-icon">🚪</span>
+            <div class="club-dropdown-divider"></div>
+            <button type="button" onclick="Auth.logout()" class="club-dropdown-item club-dropdown-item-danger">
+              <span class="club-item-icon">🚪</span>
               <span>Sign Out</span>
             </button>
           </div>
@@ -257,10 +257,10 @@ const Auth = {
 
 window.Auth = Auth;
 
-// Global Apple Account Menu Handlers
-window.toggleAppleAccountMenu = function(e) {
+// Global Account Menu Handlers
+window.toggleAccountMenu = function(e) {
   if (e) e.stopPropagation();
-  const menu = document.getElementById('apple-account-menu');
+  const menu = document.getElementById('club-account-menu');
   if (menu) menu.classList.toggle('open');
 };
 
@@ -308,7 +308,7 @@ window.handleNavbarAvatarUpload = async function(event) {
 };
 
 document.addEventListener('click', (e) => {
-  const menu = document.getElementById('apple-account-menu');
+  const menu = document.getElementById('club-account-menu');
   if (menu && !menu.contains(e.target)) {
     menu.classList.remove('open');
   }
