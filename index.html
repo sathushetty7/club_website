@@ -156,15 +156,10 @@
           </div>
 
           <!-- Hero Up Next Ticker (MVJCE Spec with Cosmic Gold Tag) -->
-          <div class="hero-ticker">
-            <span class="ticker-tag">Up next</span>
+          <div class="hero-ticker" id="hero-ticker">
+            <span class="ticker-tag">Term 2026–27</span>
             <a href="events.html" class="ticker-link">
-              <span>Data Crunch: ML Bootcamp · Nov 15</span>
-              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
-            </a>
-            <span class="ticker-dot">·</span>
-            <a href="hackathons.html" class="ticker-link">
-              <span>HackAnalytix 36H Sprint · Dec 05</span>
+              <span>Explore upcoming workshops &amp; hackathons</span>
               <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
             </a>
           </div>
@@ -188,15 +183,15 @@
         </p>
         <div class="stat-grid">
           <div class="stat-box">
-            <span class="stat-num" id="stat-members-count">4</span>
+            <span class="stat-num" id="stat-members-count">1</span>
             <span class="stat-label">Club Members</span>
           </div>
           <div class="stat-box">
-            <span class="stat-num" id="stat-events-count">2</span>
+            <span class="stat-num" id="stat-events-count">0</span>
             <span class="stat-label">Active Events</span>
           </div>
           <div class="stat-box">
-            <span class="stat-num" id="stat-hackathons-count">1</span>
+            <span class="stat-num" id="stat-hackathons-count">0</span>
             <span class="stat-label">Open Hackathons</span>
           </div>
           <div class="stat-box">
@@ -225,49 +220,8 @@
 
         <!-- Rendered dynamically from authentic records -->
         <div id="home-leaderboard-rows">
-          <div class="leaderboard-row">
-            <span class="leaderboard-rank top-1">1</span>
-            <div class="leaderboard-user-info">
-              <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80" alt="Arjun Sharma" class="leaderboard-avatar">
-              <div class="leaderboard-names">
-                <span class="leaderboard-member-name">Arjun Sharma (Club Lead)</span>
-                <span class="leaderboard-member-dept">Tech Team · Computer Science &amp; Engineering</span>
-              </div>
-            </div>
-            <span class="leaderboard-points">340 <span>pts</span></span>
-          </div>
-          <div class="leaderboard-row">
-            <span class="leaderboard-rank top-2">2</span>
-            <div class="leaderboard-user-info">
-              <img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80" alt="Priya Nair" class="leaderboard-avatar">
-              <div class="leaderboard-names">
-                <span class="leaderboard-member-name">Priya Nair</span>
-                <span class="leaderboard-member-dept">Design Team · Information Technology</span>
-              </div>
-            </div>
-            <span class="leaderboard-points">290 <span>pts</span></span>
-          </div>
-          <div class="leaderboard-row">
-            <span class="leaderboard-rank top-3">3</span>
-            <div class="leaderboard-user-info">
-              <img src="https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150&auto=format&fit=crop&q=80" alt="Sneha Kulkarni" class="leaderboard-avatar">
-              <div class="leaderboard-names">
-                <span class="leaderboard-member-name">Sneha Kulkarni</span>
-                <span class="leaderboard-member-dept">MOC Team · Electronics &amp; Communication</span>
-              </div>
-            </div>
-            <span class="leaderboard-points">245 <span>pts</span></span>
-          </div>
-          <div class="leaderboard-row">
-            <span class="leaderboard-rank">4</span>
-            <div class="leaderboard-user-info">
-              <img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80" alt="Rohit Verma" class="leaderboard-avatar">
-              <div class="leaderboard-names">
-                <span class="leaderboard-member-name">Rohit Verma</span>
-                <span class="leaderboard-member-dept">Tech Team · Data Science &amp; AI</span>
-              </div>
-            </div>
-            <span class="leaderboard-points">210 <span>pts</span></span>
+          <div style="padding: 24px; text-align: center; color: var(--muted); font-size: 13px;">
+            Loading merit leaderboard...
           </div>
         </div>
       </div>
@@ -380,44 +334,7 @@
       </div>
 
       <div class="cards-grid-2" id="home-events-grid">
-        <!-- Populated via API -->
-        <div class="event-item-card">
-          <div class="event-item-thumb">
-            <img src="https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&auto=format&fit=crop&q=80" class="event-item-img" alt="Data Crunch 2026">
-            <span class="event-item-badge">Active</span>
-          </div>
-          <div class="event-item-body">
-            <div class="event-item-meta">
-              <span>📅 Nov 15, 2026</span>
-              <span>📍 Auditorium Hall B</span>
-            </div>
-            <h3 class="event-item-title">Data Crunch 2026: Hands-on Machine Learning Bootcamp</h3>
-            <p class="event-item-desc">An intensive weekend bootcamp covering exploratory data analysis, feature engineering, and deploying ML models with FastAPI.</p>
-            <div class="event-item-footer">
-              <span class="event-item-deadline">Deadline: Nov 14, 2026</span>
-              <a href="events.html" class="btn-sm-primary">View &amp; Register →</a>
-            </div>
-          </div>
-        </div>
-
-        <div class="event-item-card">
-          <div class="event-item-thumb">
-            <img src="https://images.unsplash.com/photo-1542744094-3a31f272c490?w=800&auto=format&fit=crop&q=80" class="event-item-img" alt="Design Sprint">
-            <span class="event-item-badge">Active</span>
-          </div>
-          <div class="event-item-body">
-            <div class="event-item-meta">
-              <span>📅 Nov 22, 2026</span>
-              <span>📍 Design Studio Lab 3</span>
-            </div>
-            <h3 class="event-item-title">Design Sprint: Crafting Engaging Data Visualizations</h3>
-            <p class="event-item-desc">Learn how to turn boring spreadsheets into compelling, narrative-driven UI dashboards using Figma and interactive charts.</p>
-            <div class="event-item-footer">
-              <span class="event-item-deadline">Deadline: Nov 21, 2026</span>
-              <a href="events.html" class="btn-sm-primary">View &amp; Register →</a>
-            </div>
-          </div>
-        </div>
+        <div class="state-box" style="grid-column: 1/-1;">Loading upcoming events...</div>
       </div>
 
       <div style="text-align: center; margin-top: 24px;">
@@ -435,24 +352,12 @@
         <p class="section-subtext">Compete in internal and national hackathons alongside fellow Analytix members.</p>
       </div>
 
-      <div class="event-item-card">
-        <div class="event-item-thumb" style="height: 200px;">
-          <img src="https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&auto=format&fit=crop&q=80" class="event-item-img" alt="HackAnalytix">
-          <span class="event-item-badge" style="color: var(--cosmic-gold);">HYBRID ARENA</span>
-        </div>
-        <div class="event-item-body">
-          <div class="event-item-meta">
-            <span>📅 Starts: Dec 05, 2026</span>
-            <span>📍 Main Campus Innovation Hub</span>
-          </div>
-          <h3 class="event-item-title">HackAnalytix 36-Hour National Hackathon</h3>
-          <div style="font-size: 12px; font-weight: 600; color: var(--starlight-lavender); margin-bottom: 8px;">Organized by Analytix Club x Tech Titans</div>
-          <p class="event-item-desc">Build real-world solutions across AI/ML, FinTech, and Smart Campus automation. Cash prizes worth ₹1,50,000 + internship offers for top teams.</p>
-          <div class="event-item-footer">
-            <span class="event-item-deadline">Deadline: Nov 30, 2026</span>
-            <a href="hackathons.html" class="btn-sm-primary">Apply Team Now →</a>
-          </div>
-        </div>
+      <div id="home-hackathons-container">
+        <div class="state-box">Loading hackathons...</div>
+      </div>
+
+      <div style="text-align: center; margin-top: 24px;">
+        <a href="hackathons.html" class="btn-sm-outline">View All Hackathons →</a>
       </div>
     </section>
 
@@ -467,30 +372,7 @@
       </div>
 
       <div id="home-announcements-list">
-        <!-- Rendered dynamically -->
-        <div class="announcement-item-card">
-          <div class="announcement-icon-wrap">📢</div>
-          <div class="announcement-main">
-            <div class="announcement-top-row">
-              <h4 class="announcement-title-txt">Welcome to Analytix Club Academic Year 2026-27!</h4>
-              <span class="skill-tag">Notice</span>
-              <span class="announcement-date-txt">· Nov 26, 2026</span>
-            </div>
-            <p class="announcement-desc-txt">Orientation meet for all new recruits will be held this Wednesday at 4:30 PM. Check your email for room details.</p>
-          </div>
-        </div>
-
-        <div class="announcement-item-card">
-          <div class="announcement-icon-wrap">📢</div>
-          <div class="announcement-main">
-            <div class="announcement-top-row">
-              <h4 class="announcement-title-txt">Call for Project Mentors: Tech, Design &amp; MOC</h4>
-              <span class="skill-tag">Opportunity</span>
-              <span class="announcement-date-txt">· Nov 26, 2026</span>
-            </div>
-            <p class="announcement-desc-txt">Senior members interested in leading teams for upcoming inter-college competitions can apply via the dashboard.</p>
-          </div>
-        </div>
+        <div class="state-box">Loading bulletins...</div>
       </div>
 
       <div style="text-align: center; margin-top: 18px;">

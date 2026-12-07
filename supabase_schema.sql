@@ -123,20 +123,11 @@ CREATE POLICY "Allow service role full access to hackathon_registrations" ON pub
 CREATE POLICY "Allow service role full access to activities" ON public.activities FOR ALL USING (true);
 
 -- =============================================================================
--- SEED INITIAL DATA
+-- SEED INITIAL ADMIN ACCOUNT
 -- =============================================================================
 
--- Seed Admin (analytix63@gmail.com / Analytix@2026) and Initial Members
--- Bcrypt hash for 'Analytix@2026': $2b$12$K8q/8pUf71yMhCcm80pffOqR8.74f762a4079ad1b2600ba45edc98 (or backend auto-hashes)
+-- Seed Admin (analytix63@gmail.com / Analytix@2026)
 INSERT INTO public.users (id, email, password_hash, full_name, role, team, department, year, phone, skills, bio, profile_photo, points)
 VALUES 
-    ('00000000-0000-0000-0000-000000000001', 'analytix63@gmail.com', '$2b$12$4mR6V/gXb9Gk2aZ2n6vLq.629e46a780ad5e5c544d6da21a97e6', 'sathwik shetty', 'admin', 'Tech', 'Computer Science & Engineering', '4th Year', '+91 98765 43210', 'Python, FastAPI, Leadership, Cloud', 'Lead coordinator of Analytix Club.', 'assets/uploads/sathwik_avatar.jpg', 340),
-    ('00000000-0000-0000-0000-000000000002', 'priya@analytixclub.edu', '$2b$12$4mR6V/gXb9Gk2aZ2n6vLq.629e46a780ad5e5c544d6da21a97e6', 'Priya Nair', 'member', 'Design', 'Information Technology', '3rd Year', '+91 98765 43211', 'Figma, UI/UX, CSS', 'Creative thinker and UI enthusiast.', 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80', 290)
+    ('00000000-0000-0000-0000-000000000001', 'analytix63@gmail.com', '$2b$12$4mR6V/gXb9Gk2aZ2n6vLq.629e46a780ad5e5c544d6da21a97e6', 'sathwik shetty', 'admin', 'Tech', 'Computer Science & Engineering', '4th Year', '+91 98765 43210', 'Python, FastAPI, Leadership, Cloud', 'Lead coordinator of Analytix Club.', 'assets/uploads/sathwik_avatar.jpg', 0)
 ON CONFLICT (email) DO NOTHING;
-
--- Seed Sample Events
-INSERT INTO public.events (id, title, description, venue, event_date, registration_deadline, instructions, status, poster_url, category, capacity, created_by)
-VALUES 
-    ('10000000-0000-0000-0000-000000000001', 'Data Crunch 2026: Hands-on Machine Learning Bootcamp', 'An intensive weekend bootcamp covering exploratory data analysis and deploying ML models with FastAPI.', 'Auditorium Hall B & Virtual Stream', NOW() + INTERVAL '14 days', NOW() + INTERVAL '13 days', 'Bring your laptop with Python 3.10+ installed.', 'published', 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&auto=format&fit=crop&q=80', 'AI & ML Track', 100, '00000000-0000-0000-0000-000000000001'),
-    ('10000000-0000-0000-0000-000000000002', 'Design Sprint: Crafting Engaging Data Visualizations', 'Learn how to turn complex numbers into compelling UI dashboards using Figma and charts.', 'Design Studio Lab 3', NOW() + INTERVAL '21 days', NOW() + INTERVAL '20 days', 'No prior design experience required.', 'published', 'https://images.unsplash.com/photo-1542744094-3a31f272c490?w=800&auto=format&fit=crop&q=80', 'UI/UX & Design', 50, '00000000-0000-0000-0000-000000000001')
-ON CONFLICT (id) DO NOTHING;

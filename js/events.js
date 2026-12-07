@@ -150,14 +150,14 @@ async function loadLandingPageData(currentUser) {
           const cleanName = API.escapeHtml(row.full_name);
           const cleanTeam = API.escapeHtml(row.team ? `${row.team} Team` : 'Analytix Member');
           const cleanDept = API.escapeHtml(row.department || '');
-          const avatarUrl = API.sanitizeUrl(row.avatar || row.profile_photo) || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+          const avatarUrl = API.sanitizeUrl(row.avatar || row.profile_photo) || 'assets/analytix-icon.png';
           const points = row.points || 0;
 
           return `
             <div class="leaderboard-row">
               <span class="leaderboard-rank ${rankClass}">${rank}</span>
               <div class="leaderboard-user-info">
-                <img src="${avatarUrl}" alt="${cleanName}" class="leaderboard-avatar" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';">
+                <img src="${avatarUrl}" alt="${cleanName}" class="leaderboard-avatar" onerror="this.src='assets/analytix-icon.png';">
                 <div class="leaderboard-names">
                   <span class="leaderboard-member-name">${cleanName}</span>
                   <span class="leaderboard-member-dept">${cleanTeam}${cleanDept ? ` · ${cleanDept}` : ''}</span>
@@ -170,7 +170,7 @@ async function loadLandingPageData(currentUser) {
       } else {
         leaderboardBox.innerHTML = `
           <div style="padding: 24px; text-align: center; color: var(--muted); font-size: 13px;">
-            Leaderboard standings are being tallied for the current sprint.
+            No leaderboard entries yet. Standings will update as members join and earn points!
           </div>
         `;
       }
@@ -181,10 +181,12 @@ async function loadLandingPageData(currentUser) {
 
   // 3. Upcoming Events Preview
   const eventsBox = document.getElementById('home-events-grid');
+  let loadedEvents = [];
   if (eventsBox) {
     try {
       const events = await API.get('/api/events');
-      const upcoming = events.slice(0, 2);
+      loadedEvents = events || [];
+      const upcoming = loadedEvents.slice(0, 2);
       if (upcoming.length) {
         eventsBox.innerHTML = upcoming.map(ev => {
           const cleanTitle = API.escapeHtml(ev.title);
@@ -217,10 +219,71 @@ async function loadLandingPageData(currentUser) {
           `;
         }).join('');
       } else {
-        eventsBox.innerHTML = `<div class="state-box" style="grid-column: 1/-1;">Check back soon for upcoming club workshops!</div>`;
+        eventsBox.innerHTML = `<div class="state-box" style="grid-column: 1/-1;">No events currently scheduled. Check back soon!</div>`;
       }
     } catch (e) {
       console.error(e);
+    }
+  }
+
+  // 3b. Hackathons Preview
+  const hackathonsBox = document.getElementById('home-hackathons-container');
+  let loadedHackathons = [];
+  if (hackathonsBox) {
+    try {
+      const hackathons = await API.get('/api/hackathons');
+      loadedHackathons = hackathons || [];
+      const featured = loadedHackathons[0];
+      if (featured) {
+        const cleanTitle = API.escapeHtml(featured.title);
+        const cleanOrganizer = API.escapeHtml(featured.organizer || 'Analytix Club');
+        const cleanDesc = API.escapeHtml(featured.description);
+        const cleanLocation = API.escapeHtml(featured.location);
+        const posterUrl = API.sanitizeUrl(featured.poster_url) || 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800';
+
+        hackathonsBox.innerHTML = `
+          <div class="event-item-card">
+            <div class="event-item-thumb" style="height: 200px;">
+              <img src="${posterUrl}" class="event-item-img" alt="${cleanTitle}" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800';">
+              <span class="event-item-badge" style="color: var(--cosmic-gold);">${API.escapeHtml((featured.mode || 'HYBRID').toUpperCase())} ARENA</span>
+            </div>
+            <div class="event-item-body">
+              <div class="event-item-meta">
+                <span>📅 Starts: ${API.formatDate(featured.start_date)}</span>
+                <span>📍 ${cleanLocation}</span>
+              </div>
+              <h3 class="event-item-title">${cleanTitle}</h3>
+              <div style="font-size: 12px; font-weight: 600; color: var(--starlight-lavender); margin-bottom: 8px;">Organized by ${cleanOrganizer}</div>
+              <p class="event-item-desc">${cleanDesc}</p>
+              <div class="event-item-footer">
+                <span class="event-item-deadline">Deadline: ${API.formatDate(featured.deadline)}</span>
+                <a href="hackathons.html" class="btn-sm-primary">Apply Team Now →</a>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        hackathonsBox.innerHTML = `<div class="state-box">No hackathons currently scheduled. Check back soon!</div>`;
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  // Update Hero Ticker dynamically
+  const tickerBox = document.getElementById('hero-ticker');
+  if (tickerBox) {
+    const items = [];
+    if (loadedEvents.length) {
+      items.push(`<a href="events.html" class="ticker-link"><span>${API.escapeHtml(loadedEvents[0].title)} · ${API.formatDate(loadedEvents[0].event_date)}</span><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></a>`);
+    }
+    if (loadedHackathons.length) {
+      items.push(`<a href="hackathons.html" class="ticker-link"><span>${API.escapeHtml(loadedHackathons[0].title)} · ${API.formatDate(loadedHackathons[0].start_date)}</span><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></a>`);
+    }
+    if (items.length) {
+      tickerBox.innerHTML = `<span class="ticker-tag">Up next</span>${items.join('<span class="ticker-dot">·</span>')}`;
+    } else {
+      tickerBox.innerHTML = `<span class="ticker-tag">Term 2026–27</span><a href="events.html" class="ticker-link"><span>Explore upcoming workshops &amp; hackathons</span><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></a>`;
     }
   }
 
@@ -250,6 +313,8 @@ async function loadLandingPageData(currentUser) {
             </div>
           `;
         }).join('');
+      } else {
+        announceBox.innerHTML = `<div class="state-box">No announcements currently published.</div>`;
       }
     } catch (e) {
       console.error(e);
@@ -523,14 +588,14 @@ async function loadLeaderboardPage() {
         const cleanName = API.escapeHtml(row.full_name);
         const cleanTeam = API.escapeHtml(row.team ? `${row.team} Team` : 'Club Member');
         const cleanDept = API.escapeHtml(row.department || '');
-        const avatarUrl = API.sanitizeUrl(row.avatar || row.profile_photo) || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+        const avatarUrl = API.sanitizeUrl(row.avatar || row.profile_photo) || 'assets/analytix-icon.png';
         const points = row.points || 0;
 
         return `
           <div class="leaderboard-row">
             <span class="leaderboard-rank ${rankClass}">${rank}</span>
             <div class="leaderboard-user-info">
-              <img src="${avatarUrl}" alt="${cleanName}" class="leaderboard-avatar" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';">
+              <img src="${avatarUrl}" alt="${cleanName}" class="leaderboard-avatar" onerror="this.src='assets/analytix-icon.png';">
               <div class="leaderboard-names">
                 <span class="leaderboard-member-name">${cleanName}</span>
                 <span class="leaderboard-member-dept">${cleanTeam}${cleanDept ? ` · ${cleanDept}` : ''}</span>
@@ -540,6 +605,12 @@ async function loadLeaderboardPage() {
           </div>
         `;
       }).join('');
+    } else {
+      container.innerHTML = `
+        <div style="padding: 28px; text-align: center; color: var(--muted); font-size: 13px;">
+          No leaderboard entries yet. Standings will update once members join and earn points!
+        </div>
+      `;
     }
   } catch (e) {
     console.error('Leaderboard page error:', e);

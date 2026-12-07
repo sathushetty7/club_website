@@ -270,66 +270,16 @@ def init_db():
 
         conn.commit()
 
-        # Seed initial data if empty
+        # Seed only primary Admin account if database is empty (no sample members/events/hackathons)
         cursor.execute("SELECT COUNT(*) FROM users")
         if cursor.fetchone()[0] == 0:
             now = datetime.now(timezone.utc).isoformat()
-            default_pwd = hash_password("analytix2026")
             admin_pwd = hash_password("Analytix@2026")
 
-            # Seed Admin and Members
-            users_seed = [
-                ("00000000-0000-0000-0000-000000000001", "analytix63@gmail.com", admin_pwd, "sathwik shetty", "admin", "Tech", "Computer Science & Engineering", "4th Year", "+91 98765 43210", "Python, FastAPI, Machine Learning, Leadership", "Lead coordinator of Analytix Club. Passionate about AI & Big Data.", "assets/uploads/sathwik_avatar.jpg", 340, now),
-                ("00000000-0000-0000-0000-000000000002", "priya@analytixclub.edu", default_pwd, "Priya Nair", "member", "Design", "Information Technology", "3rd Year", "+91 98765 43211", "Figma, UI/UX, CSS, Graphic Design", "Creative thinker and UI enthusiast. Love designing engaging posters and intuitive digital interfaces.", "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80", 290, now),
-                ("00000000-0000-0000-0000-000000000003", "rohit@analytixclub.edu", default_pwd, "Rohit Verma", "member", "Tech", "Data Science & AI", "2nd Year", "+91 98765 43212", "Python, Pandas, SQL, Scikit-learn", "Data geek exploring deep learning architectures and predictive modeling.", "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80", 210, now),
-                ("00000000-0000-0000-0000-000000000004", "sneha@analytixclub.edu", default_pwd, "Sneha Kulkarni", "member", "MOC", "Electronics & Communication", "3rd Year", "+91 98765 43213", "Public Speaking, Content Writing, Event Logistics", "MOC team coordinator handling event coverage, stage moderation, and press releases.", "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150&auto=format&fit=crop&q=80", 245, now)
-            ]
-            cursor.executemany("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", users_seed)
-
-            # Seed Events matching reference data
-            events_seed = [
-                ("10000000-0000-0000-0000-000000000001", "Data Crunch 2026: Hands-on Machine Learning Bootcamp", "An intensive weekend bootcamp covering exploratory data analysis, feature engineering, and deploying ML models with FastAPI.", "Auditorium Hall B & Virtual Stream", "2026-12-15T10:00:00Z", "2026-12-14T18:00:00Z", "Bring your laptop with Python 3.10+ installed and VS Code ready.", "published", "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&auto=format&fit=crop&q=80", "AI & ML Track", 100, "00000000-0000-0000-0000-000000000001", now),
-                ("10000000-0000-0000-0000-000000000002", "Design Sprint: Crafting Engaging Data Visualizations", "Learn how to turn complex numbers into compelling, narrative-driven UI dashboards using Figma and interactive charts.", "Design Studio Lab 3", "2026-12-22T14:00:00Z", "2026-12-21T23:59:00Z", "No prior design experience required. Bring your laptop and your curiosity!", "published", "https://images.unsplash.com/photo-1542744094-3a31f272c490?w=800&auto=format&fit=crop&q=80", "UI/UX & Design", 50, "00000000-0000-0000-0000-000000000001", now),
-                ("10000000-0000-0000-0000-000000000003", "Neural Networks & Deep Learning Masterclass", "Dive deep into Transformer architectures, attention mechanisms, and fine-tuning open-source LLMs.", "Tech Seminar Hall 1", "2026-11-20T09:30:00Z", "2026-11-19T18:00:00Z", "Basic Python knowledge assumed.", "completed", "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&auto=format&fit=crop&q=80", "AI & ML Track", 80, "00000000-0000-0000-0000-000000000001", now),
-                ("10000000-0000-0000-0000-000000000004", "Data Engineering at Scale: Spark & BigQuery", "Workshop on building resilient streaming pipelines and data models using Dataproc, Apache Spark, and Google Cloud BigQuery.", "Cloud Computing Lab", "2026-11-10T11:00:00Z", "2026-11-09T23:59:00Z", "Free GCP student credits provided during registration.", "completed", "https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&auto=format&fit=crop&q=80", "Cloud & Big Data", 60, "00000000-0000-0000-0000-000000000001", now),
-                ("10000000-0000-0000-0000-000000000005", "University Tech Symposium & Keynote", "Annual campus-wide gathering of student technologists, keynote by industry leaders, and project showcases.", "Main University Auditorium", "2026-11-05T10:00:00Z", "2026-11-04T18:00:00Z", "All campus students invited.", "completed", "https://images.unsplash.com/photo-1475721027785-f74eccf877e2?w=800&auto=format&fit=crop&q=80", "Analytix Core", 0, "00000000-0000-0000-0000-000000000001", now),
-                ("10000000-0000-0000-0000-000000000006", "Open Source Club Hack Night", "Collaborative sprint contributing to open source tools, fixing bugs, and submitting pull requests.", "Innovation Hub Room 402", "2026-10-28T18:00:00Z", "2026-10-27T23:59:00Z", "Pizza and beverages provided.", "completed", "https://images.unsplash.com/photo-1531482615713-2afd69097998?w=800&auto=format&fit=crop&q=80", "Tech Track", 40, "00000000-0000-0000-0000-000000000001", now)
-            ]
-            cursor.executemany("INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", events_seed)
-
-            # Seed Hackathons
-            hackathons_seed = [
-                ("20000000-0000-0000-0000-000000000001", "HackAnalytix 36-Hour National Hackathon", "Analytix Club x Tech Titans", "Build real-world solutions across AI/ML, FinTech, and Smart Campus automation. Cash prizes worth ₹1,50,000 + internship offers for top teams.", "2026-12-05T09:00:00Z", "2026-11-30T23:59:00Z", "Main Campus Innovation Hub", "hybrid", "https://analytixclub.edu/hackanalytix-2026", "Open to all undergraduate and postgraduate students in teams of 2-4 members.", "Python, React / Web Dev, AI/ML APIs, Database Design", "published", "https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&auto=format&fit=crop&q=80", "₹1,50,000", "00000000-0000-0000-0000-000000000001", now),
-                ("20000000-0000-0000-0000-000000000002", "FinTech Algorithmic Trading Sprint", "Analytix Quantitative Finance Circle", "Design and backtest algorithmic trading strategies using quantitative data and historical market feeds.", "2026-12-18T10:00:00Z", "2026-12-15T23:59:00Z", "Virtual Discord / Zoom", "online", "https://analytixclub.edu/fintech-sprint", "Individual or duo participation.", "Python, Pandas, Backtrader, Statistical Analysis", "published", "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=800&auto=format&fit=crop&q=80", "₹50,000", "00000000-0000-0000-0000-000000000001", now)
-            ]
-            cursor.executemany("INSERT INTO hackathons VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", hackathons_seed)
-
-            # Seed Announcements
-            announcements_seed = [
-                ("30000000-0000-0000-0000-000000000001", "Welcome to Analytix Club Academic Year 2026-27!", "Orientation meet for all new recruits will be held this Wednesday at 4:30 PM. Check your email for room details.", "Notice", "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=800&auto=format&fit=crop&q=80", "published", "00000000-0000-0000-0000-000000000001", now),
-                ("30000000-0000-0000-0000-000000000002", "Call for Project Mentors: Tech, Design & MOC", "Senior members interested in leading teams for upcoming inter-college competitions can apply via the dashboard.", "Opportunity", "https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?w=800&auto=format&fit=crop&q=80", "published", "00000000-0000-0000-0000-000000000001", now),
-                ("30000000-0000-0000-0000-000000000003", "Registrations Open for HackAnalytix 2026", "Team registrations are now officially live! Form your team of 2-4 and secure your spot early.", "Event", "https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800&auto=format&fit=crop&q=80", "published", "00000000-0000-0000-0000-000000000001", now)
-            ]
-            cursor.executemany("INSERT INTO announcements VALUES (?,?,?,?,?,?,?,?)", announcements_seed)
-
-            # Seed Registrations
-            registrations_seed = [
-                (str(uuid.uuid4()), "10000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "approved", now),
-                (str(uuid.uuid4()), "10000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000003", "approved", now),
-                (str(uuid.uuid4()), "10000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000004", "attended", now),
-                (str(uuid.uuid4()), "10000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000002", "approved", now),
-                (str(uuid.uuid4()), "10000000-0000-0000-0000-000000000003", "00000000-0000-0000-0000-000000000003", "attended", now)
-            ]
-            cursor.executemany("INSERT INTO event_registrations VALUES (?,?,?,?,?)", registrations_seed)
-
-            # Seed Activities
-            activities_seed = [
-                (str(uuid.uuid4()), "event", "Event 'Data Crunch 2026' published to campus schedule", "00000000-0000-0000-0000-000000000001", now),
-                (str(uuid.uuid4()), "award", "Priya Nair awarded 30 activity points for Design Lead contributions", "00000000-0000-0000-0000-000000000001", now),
-                (str(uuid.uuid4()), "reg", "Rohit Verma registered for Data Crunch 2026 Bootcamp", "00000000-0000-0000-0000-000000000003", now)
-            ]
-            cursor.executemany("INSERT INTO activities VALUES (?,?,?,?,?)", activities_seed)
-
+            cursor.execute(
+                "INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("00000000-0000-0000-0000-000000000001", "analytix63@gmail.com", admin_pwd, "sathwik shetty", "admin", "Tech", "Computer Science & Engineering", "4th Year", "+91 98765 43210", "Python, FastAPI, Machine Learning, Leadership", "Lead coordinator of Analytix Club. Passionate about AI & Big Data.", "assets/uploads/sathwik_avatar.jpg", 0, now)
+            )
             conn.commit()
 
         # Always verify admin email, role, password and profile photo match user requirement
@@ -1241,7 +1191,7 @@ def api_get_teams():
 def api_get_leaderboard():
     with get_db() as conn:
         c = conn.cursor()
-        c.execute("SELECT id as member_id, full_name, team, department, points, profile_photo as avatar FROM users ORDER BY points DESC")
+        c.execute("SELECT id as member_id, full_name, team, department, points, profile_photo as avatar FROM users WHERE role != 'admin' OR points > 0 ORDER BY points DESC")
         rows = [dict(r) for r in c.fetchall()]
         for idx, r in enumerate(rows, 1):
             r["rank"] = idx
