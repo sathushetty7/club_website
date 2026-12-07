@@ -601,7 +601,7 @@ def api_admin_supabase_sync(admin_user: dict = Depends(get_current_admin)):
 @app.get("/api/stats")
 def api_stats():
     if supadb.is_ready():
-        m_cnt = supadb.count("users")
+        m_cnt = supadb.count("users", {"role": "neq.admin"})
         e_cnt = supadb.count("events")
         h_cnt = supadb.count("hackathons")
         if m_cnt is not None and e_cnt is not None and h_cnt is not None:
@@ -614,7 +614,7 @@ def api_stats():
 
     with get_db() as conn:
         c = conn.cursor()
-        c.execute("SELECT COUNT(*) FROM users")
+        c.execute("SELECT COUNT(*) FROM users WHERE role != 'admin'")
         members = c.fetchone()[0]
         c.execute("SELECT COUNT(*) FROM events")
         events = c.fetchone()[0]
@@ -1794,9 +1794,9 @@ def api_member_overview(user: dict = Depends(get_current_user)):
         profile = supadb.select_one("users", {"id": f"eq.{user['id']}"})
         if profile:
             profile.pop("password_hash", None)
-            all_users = supadb.select("users", {"select": "id,points"}) or []
+            all_users = supadb.select("users", {"select": "id,points,role"}) or []
             pts = int(profile.get("points") or 0)
-            rank = sum(1 for u in all_users if int(u.get("points") or 0) > pts) + 1
+            rank = sum(1 for u in all_users if u.get("role") != "admin" and int(u.get("points") or 0) > pts) + 1
             my_regs = supadb.select("event_registrations", {"select": "event_id,status", "user_id": f"eq.{user['id']}"}) or []
             reg_map = {r["event_id"]: r.get("status", "approved") for r in my_regs}
             published_events = supadb.select("events", {
@@ -1836,8 +1836,8 @@ def api_member_overview(user: dict = Depends(get_current_user)):
         profile = dict(row) if row else dict(user)
         profile.pop("password_hash", None)
 
-        # User rank
-        c.execute("SELECT COUNT(*) + 1 FROM users WHERE points > ?", (profile.get("points", 0),))
+        # User rank (excluding admins)
+        c.execute("SELECT COUNT(*) + 1 FROM users WHERE role != 'admin' AND points > ?", (profile.get("points", 0),))
         rank = c.fetchone()[0]
 
         # Registered events count & map
@@ -1909,6 +1909,8 @@ def api_get_teams():
 
     teams = {"tech": [], "design": [], "moc": []}
     for u in rows:
+        if u.get("role") == "admin":
+            continue
         t = (u.get("team") or "tech").lower()
         if t in teams:
             teams[t].append(u)
@@ -1928,7 +1930,7 @@ def api_get_leaderboard():
             rows = []
             idx = 1
             for u in users:
-                if u.get("role") != "admin" or int(u.get("points") or 0) > 0:
+                if u.get("role") != "admin":
                     rows.append({
                         "member_id": u["id"],
                         "full_name": u.get("full_name", ""),
@@ -1943,7 +1945,7 @@ def api_get_leaderboard():
 
     with get_db() as conn:
         c = conn.cursor()
-        c.execute("SELECT id as member_id, full_name, team, department, points, profile_photo as avatar FROM users WHERE role != 'admin' OR points > 0 ORDER BY points DESC")
+        c.execute("SELECT id as member_id, full_name, team, department, points, profile_photo as avatar FROM users WHERE role != 'admin' ORDER BY points DESC")
         rows = [dict(r) for r in c.fetchall()]
         for idx, r in enumerate(rows, 1):
             r["rank"] = idx
@@ -2097,7 +2099,7 @@ def api_my_registrations(user: dict = Depends(get_current_user)):
 def api_admin_overview(admin: dict = Depends(get_current_admin)):
     if supadb.is_ready():
         now_str = datetime.now(timezone.utc).isoformat()
-        members = supadb.count("users") or 0
+        members = supadb.count("users", {"role": "neq.admin"}) or 0
         events = supadb.count("events") or 0
         upcoming_events = supadb.count("events", {"status": "eq.published", "event_date": f"gte.{now_str}"}) or 0
         hackathons = supadb.count("hackathons") or 0
@@ -2123,7 +2125,7 @@ def api_admin_overview(admin: dict = Depends(get_current_admin)):
         }
     with get_db() as conn:
         c = conn.cursor()
-        c.execute("SELECT COUNT(*) FROM users")
+        c.execute("SELECT COUNT(*) FROM users WHERE role != 'admin'")
         members = c.fetchone()[0]
 
         c.execute("SELECT COUNT(*) FROM events")

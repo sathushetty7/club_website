@@ -495,10 +495,11 @@ async function loadMembers() {
     const members = await API.get(`/api/admin/members?${query.toString()}`);
     cachedMembers = members || [];
 
-    // Calculate metrics
-    const totalCount = cachedMembers.length;
-    const techCount = cachedMembers.filter(m => (m.team || '').toLowerCase() === 'tech').length;
-    const totalPoints = cachedMembers.reduce((sum, m) => sum + (m.points || 0), 0);
+    // Calculate metrics (excluding admin accounts from club member counts)
+    const nonAdminMembers = cachedMembers.filter(m => m.role !== 'admin');
+    const totalCount = nonAdminMembers.length;
+    const techCount = nonAdminMembers.filter(m => (m.team || '').toLowerCase() === 'tech').length;
+    const totalPoints = nonAdminMembers.reduce((sum, m) => sum + (m.points || 0), 0);
 
     const mTotal = document.getElementById('metric-members-total');
     if (mTotal) mTotal.textContent = totalCount;
