@@ -205,8 +205,9 @@ const Auth = {
       if (safePhoto) {
         if (el.tagName === 'IMG') {
           el.src = safePhoto;
+          el.style.display = '';
         } else {
-          el.innerHTML = `<img src="${safePhoto}" alt="${user.full_name}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;" onerror="this.onerror=null;this.parentElement.textContent='${initial}';">`;
+          el.innerHTML = `<img src="${safePhoto}" alt="${API.escapeHtml(user.full_name)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;" onerror="this.onerror=null;this.parentElement.textContent='${initial}';">`;
         }
       } else {
         if (el.tagName === 'IMG') {
@@ -281,16 +282,16 @@ window.handleNavbarAvatarUpload = async function(event) {
     return;
   }
 
-  if (file.size > 5 * 1024 * 1024) {
-    API.toast('Image size must be less than 5MB', 'error');
+  if (file.size > 10 * 1024 * 1024) {
+    API.toast('Image size must be less than 10MB', 'error');
     return;
   }
 
-  const formData = new FormData();
-  formData.append('file', file);
-
   try {
     API.toast('Uploading profile photo...', 'info');
+    const uploadFile = typeof API.compressImageFile === 'function' ? await API.compressImageFile(file) : file;
+    const formData = new FormData();
+    formData.append('file', uploadFile);
     const res = await API.upload('/api/members/upload-photo', formData);
     if (res && (res.user || res.url)) {
       const updatedUser = res.user || { ...API.getUser(), profile_photo: res.url };
@@ -301,6 +302,10 @@ window.handleNavbarAvatarUpload = async function(event) {
       if (typeof loadMemberProfileForm === 'function') {
         currentMember = updatedUser;
         loadMemberProfileForm();
+      }
+      if (typeof loadAdminProfile === 'function') {
+        currentAdmin = updatedUser;
+        loadAdminProfile();
       }
     }
   } catch (err) {

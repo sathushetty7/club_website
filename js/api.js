@@ -151,10 +151,56 @@ const API = {
   sanitizeUrl(url) {
     if (!url || typeof url !== 'string') return '';
     const clean = url.trim();
+    if (/^data:image\/(png|jpe?g|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(clean)) {
+      return clean;
+    }
     if (clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('/') || clean.startsWith('./') || clean.startsWith('assets/')) {
       return this.escapeHtml(clean);
     }
     return '';
+  },
+
+  async compressImageFile(file, maxDim = 360, quality = 0.82) {
+    if (!file || !file.type || !file.type.startsWith('image/') || file.type === 'image/gif') {
+      return file;
+    }
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onerror = () => resolve(file);
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => resolve(file);
+        img.onload = () => {
+          try {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width >= height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve(file);
+            ctx.drawImage(img, 0, 0, width, height);
+            canvas.toBlob((blob) => {
+              if (!blob) return resolve(file);
+              const outName = (file.name || 'avatar').replace(/\.[^.]+$/, '') + '.jpg';
+              resolve(new File([blob], outName, { type: 'image/jpeg' }));
+            }, 'image/jpeg', quality);
+          } catch (e) {
+            resolve(file);
+          }
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
   },
 
   get(endpoint) {

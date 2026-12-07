@@ -536,18 +536,18 @@ async function handleMemberPhotoUpload(e) {
     return;
   }
 
-  if (file.size > 5 * 1024 * 1024) {
-    API.toast('Image size must be under 5MB', 'error');
+  if (file.size > 10 * 1024 * 1024) {
+    API.toast('Image size must be under 10MB', 'error');
     return;
   }
 
   const statusEl = document.getElementById('member-photo-status');
   if (statusEl) statusEl.textContent = 'Uploading photo...';
 
-  const formData = new FormData();
-  formData.append('file', file);
-
   try {
+    const uploadFile = typeof API.compressImageFile === 'function' ? await API.compressImageFile(file) : file;
+    const formData = new FormData();
+    formData.append('file', uploadFile);
     const res = await API.upload('/api/members/upload-photo', formData);
     if (res && res.url) {
       const photoInput = document.getElementById('member-profile-photo');

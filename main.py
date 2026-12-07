@@ -744,7 +744,10 @@ def api_login(req: UserLogin):
         if (user.get("email") or "").lower() == "analytix63@gmail.com":
             user["role"] = "admin"
         user.pop("password_hash", None)
-        token = create_access_token({"sub": user["id"], "profile": user})
+        jwt_profile = dict(user)
+        if str(jwt_profile.get("profile_photo") or "").startswith("data:"):
+            jwt_profile["profile_photo"] = ""
+        token = create_access_token({"sub": user["id"], "profile": jwt_profile})
         return {
             "access_token": token,
             "token_type": "bearer",
@@ -957,22 +960,28 @@ async def api_upload_profile_photo(file: UploadFile = File(...), user: dict = De
         b64 = base64.b64encode(content).decode("utf-8")
         url = f"data:{mime};base64,{b64}"
 
-    if supadb.is_ready():
-        supadb.update("users", {"id": f"eq.{user['id']}"}, {"profile_photo": url})
+    supa_ready = supadb.is_ready()
+    if supa_ready:
+        res = supadb.update("users", {"id": f"eq.{user['id']}"}, {"profile_photo": url})
+        if res is None:
+            raise HTTPException(status_code=500, detail="Failed to save profile photo to cloud database.")
 
     updated_user = dict(user)
     updated_user["profile_photo"] = url
     updated_user.pop("password_hash", None)
 
     with get_db() as conn:
-        c = conn.cursor()
-        c.execute("UPDATE users SET profile_photo = ? WHERE id = ?", (url, user["id"]))
-        conn.commit()
-        c.execute("SELECT * FROM users WHERE id = ?", (user["id"],))
-        row = c.fetchone()
-        if row:
-            updated_user = dict(row)
-            updated_user.pop("password_hash", None)
+        if supa_ready:
+            _sqlite_upsert_user(conn, {**updated_user, "password_hash": user.get("password_hash", "")})
+        else:
+            c = conn.cursor()
+            c.execute("UPDATE users SET profile_photo = ? WHERE id = ?", (url, user["id"]))
+            conn.commit()
+            c.execute("SELECT * FROM users WHERE id = ?", (user["id"],))
+            row = c.fetchone()
+            if row:
+                updated_user = dict(row)
+                updated_user.pop("password_hash", None)
 
     return {"url": url, "user": updated_user, "message": "Profile photo updated successfully"}
 

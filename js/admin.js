@@ -1330,19 +1330,19 @@ async function handleAdminProfilePhotoUpload(e) {
     return;
   }
 
-  if (file.size > 5 * 1024 * 1024) {
-    API.toast('Image size must be under 5MB', 'error');
+  if (file.size > 10 * 1024 * 1024) {
+    API.toast('Image size must be under 10MB', 'error');
     return;
   }
 
   const statusEl = document.getElementById('admin-photo-upload-status');
   if (statusEl) statusEl.textContent = 'Uploading photo...';
 
-  const formData = new FormData();
-  formData.append('file', file);
-
   try {
     API.toast('Uploading profile photo...', 'info');
+    const uploadFile = typeof API.compressImageFile === 'function' ? await API.compressImageFile(file) : file;
+    const formData = new FormData();
+    formData.append('file', uploadFile);
     const res = await API.upload('/api/members/upload-photo', formData);
     if (res && res.url) {
       const photoInput = document.getElementById('admin-profile-photo');
@@ -1674,25 +1674,28 @@ async function handleAdminAvatarUpload(e) {
     return;
   }
 
-  if (file.size > 5 * 1024 * 1024) {
-    API.toast('Image size must be under 5MB', 'error');
+  if (file.size > 10 * 1024 * 1024) {
+    API.toast('Image size must be under 10MB', 'error');
     return;
   }
 
-  const formData = new FormData();
-  formData.append('file', file);
-
   try {
     API.toast('Uploading admin profile photo...', 'info');
+    const uploadFile = typeof API.compressImageFile === 'function' ? await API.compressImageFile(file) : file;
+    const formData = new FormData();
+    formData.append('file', uploadFile);
     const res = await API.upload('/api/members/upload-photo', formData);
     if (res && (res.user || res.url)) {
       const updatedUser = res.user || { ...API.getUser(), profile_photo: res.url };
+      currentAdmin = updatedUser;
       API.setUser(updatedUser);
       Auth.updateNavbarUser(updatedUser);
-      
+      loadAdminProfile();
+
+      const safeAvatar = API.sanitizeUrl(updatedUser.profile_photo || res.url);
       const adminAvatarEl = document.getElementById('admin-sidebar-avatar');
-      if (adminAvatarEl) {
-        adminAvatarEl.innerHTML = `<img src="${res.url}" alt="${updatedUser.full_name}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`;
+      if (adminAvatarEl && safeAvatar) {
+        adminAvatarEl.innerHTML = `<img src="${safeAvatar}" alt="${API.escapeHtml(updatedUser.full_name)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`;
       }
       API.toast('Admin profile photo updated successfully!', 'success');
     }
