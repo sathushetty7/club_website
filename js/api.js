@@ -69,6 +69,10 @@ const API = {
     try {
       localStorage.removeItem(this.TOKEN_KEY);
       localStorage.removeItem(this.USER_KEY);
+      if (typeof document !== 'undefined') {
+        const cta = document.getElementById('join-cta-section');
+        if (cta) cta.style.display = '';
+      }
     } catch (e) { }
   },
 

@@ -256,6 +256,19 @@ const Auth = {
         </div>
       `;
     }
+
+    // Hide public "Become a Member / Already Registered? Sign In" CTA banner and auth links when logged in
+    const joinCtaSection = document.getElementById('join-cta-section');
+    if (joinCtaSection) {
+      joinCtaSection.style.display = 'none';
+    }
+
+    const navDropdown = document.getElementById('nav-dropdown');
+    if (navDropdown) {
+      navDropdown.querySelectorAll('a[href="login.html"], a[href="register.html"], .nav-dropdown-divider').forEach(el => {
+        el.style.display = 'none';
+      });
+    }
   }
 };
 
