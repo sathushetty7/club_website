@@ -77,7 +77,7 @@ const API = {
     const headers = options.headers || {};
 
     const token = this.getToken();
-    if (token) {
+    if (token && !headers['Authorization']) {
       headers['Authorization'] = `Bearer ${token}`;
     }
 

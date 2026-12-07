@@ -442,6 +442,7 @@ class MemberCreate(BaseModel):
 
 class MemberUpdate(BaseModel):
     full_name: Optional[str] = None
+    password: Optional[str] = None
     role: Optional[str] = None
     team: Optional[str] = None
     department: Optional[str] = None
@@ -728,13 +729,152 @@ def api_auth_me(user: dict = Depends(get_current_user)):
 def api_logout():
     return {"message": "Logged out successfully"}
 
+def _email_delivery_configured() -> bool:
+    resend_key = os.environ.get("RESEND_API_KEY", "").strip()
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
+    return bool(resend_key or (smtp_user and smtp_pass))
+
+def _send_password_reset_email(to_email: str, full_name: str, reset_link: str) -> bool:
+    import smtplib
+    from email.mime.text import MIMEText
+    from email.mime.multipart import MIMEMultipart
+
+    subject = "Reset Your Analytix Club Password"
+    html_body = f"""
+    <div style="font-family: Inter, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
+      <h2 style="margin: 0 0 12px; color: #c4b5fd;">Analytix Club Password Reset</h2>
+      <p style="color: #cbd5e1; line-height: 1.5;">Hi {full_name or 'Member'},</p>
+      <p style="color: #cbd5e1; line-height: 1.5;">We received a request to reset your Analytix Club account password. Click the button below to choose a new password (valid for 15 minutes):</p>
+      <p style="margin: 24px 0;">
+        <a href="{reset_link}" style="background: #6d28d9; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; display: inline-block;">Reset Password</a>
+      </p>
+      <p style="color: #94a3b8; font-size: 12px;">Or copy this link into your browser:<br>{reset_link}</p>
+      <p style="color: #64748b; font-size: 12px; margin-top: 20px;">If you did not request this, you can safely ignore this email.</p>
+    </div>
+    """
+    text_body = f"Hi {full_name or 'Member'},\n\nReset your Analytix Club password using this link (valid for 15 minutes):\n{reset_link}\n"
+
+    resend_key = os.environ.get("RESEND_API_KEY", "").strip()
+    if resend_key:
+        import requests
+        from_addr = os.environ.get("EMAIL_FROM", "Analytix Club <onboarding@resend.dev>")
+        resp = requests.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+            json={"from": from_addr, "to": [to_email], "subject": subject, "html": html_body, "text": text_body},
+            timeout=8,
+        )
+        if resp.status_code not in (200, 201):
+            raise RuntimeError(f"Resend error ({resp.status_code}): {resp.text[:200]}")
+        return True
+
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
+    if smtp_user and smtp_pass:
+        smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
+        smtp_port = int(os.environ.get("SMTP_PORT", "465"))
+        from_addr = os.environ.get("EMAIL_FROM", smtp_user).strip()
+
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = from_addr
+        msg["To"] = to_email
+        msg.attach(MIMEText(text_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
+
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as server:
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(from_addr, [to_email], msg.as_string())
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+                server.starttls()
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(from_addr, [to_email], msg.as_string())
+        return True
+
+    return False
+
 @app.post("/api/auth/forgot-password")
-def api_forgot_password(body: dict):
-    return {"message": "If the email is registered, recovery instructions have been sent."}
+def api_forgot_password(body: dict, request: Request):
+    clean_email = (body.get("email") or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+
+    if not _email_delivery_configured():
+        return {
+            "email_configured": False,
+            "email_sent": False,
+            "message": "Email sending is not configured on this server yet. Add SMTP_USER & SMTP_PASS (Gmail App Password) or RESEND_API_KEY in Vercel Environment Variables, or ask the Club Admin to reset your password."
+        }
+
+    user_row = None
+    if supadb.is_ready():
+        user_row = supadb.select_one("users", {"email": f"ilike.{clean_email}"})
+    if not user_row:
+        with get_db() as conn:
+            row = conn.cursor().execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,)).fetchone()
+            if row:
+                user_row = dict(row)
+
+    if user_row:
+        origin = (body.get("origin") or str(request.base_url)).rstrip("/")
+        reset_token = create_access_token(
+            {"sub": user_row["id"], "email": clean_email, "purpose": "password_reset"},
+            expires_delta=timedelta(minutes=15)
+        )
+        reset_link = f"{origin}/reset-password.html?token={reset_token}"
+        try:
+            _send_password_reset_email(clean_email, user_row.get("full_name", "Member"), reset_link)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to send recovery email: {str(e)}")
+
+    return {
+        "email_configured": True,
+        "email_sent": True,
+        "message": "If this email is registered, a password reset link has been sent. Please check your inbox and spam folder."
+    }
 
 @app.post("/api/auth/reset-password")
-def api_reset_password(body: dict):
-    return {"message": "Password updated successfully."}
+def api_reset_password(body: dict, authorization: Optional[str] = Header(None)):
+    token = ""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+    elif body.get("token"):
+        token = str(body.get("token")).strip()
+
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing password recovery token.")
+
+    new_password = body.get("new_password") or ""
+    if len(new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters long.")
+
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("purpose") != "password_reset":
+            raise HTTPException(status_code=401, detail="Invalid recovery token type.")
+        user_id = payload.get("sub")
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Invalid recovery token.")
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Recovery link has expired. Please request a new one.")
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid or tampered recovery link.")
+
+    new_hash = hash_password(new_password)
+
+    if supadb.is_ready():
+        supadb.update("users", {"id": f"eq.{user_id}"}, {"password_hash": new_hash})
+
+    with get_db() as conn:
+        c = conn.cursor()
+        c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, user_id))
+        log_activity(conn, "auth", "Member completed password reset", user_id)
+        conn.commit()
+
+    return {"message": "Password updated successfully. You can now sign in with your new password."}
 
 # --- File Uploads ---
 
@@ -1368,6 +1508,12 @@ def api_admin_create_member(m: MemberCreate, admin: dict = Depends(get_current_a
 @app.put("/api/admin/members/{member_id}")
 def api_admin_update_member(member_id: str, m: MemberUpdate, admin: dict = Depends(get_current_admin)):
     patch_data = {k: v for k, v in m.dict(exclude_unset=True).items() if v is not None}
+    raw_pwd = patch_data.pop("password", None)
+    if raw_pwd and raw_pwd.strip():
+        if len(raw_pwd.strip()) < 6:
+            raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+        patch_data["password_hash"] = hash_password(raw_pwd.strip())
+
     if supadb.is_ready():
         existing = supadb.select_one("users", {"id": f"eq.{member_id}"})
         if existing:
@@ -1392,7 +1538,7 @@ def api_admin_update_member(member_id: str, m: MemberUpdate, admin: dict = Depen
 
         updates = []
         params = []
-        for field, value in m.dict(exclude_unset=True).items():
+        for field, value in patch_data.items():
             updates.append(f"{field} = ?")
             params.append(value)
 

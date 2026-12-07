@@ -64,7 +64,10 @@ const Auth = {
    */
   async forgotPassword(email) {
     try {
-      return await API.post('/api/auth/forgot-password', { email });
+      return await API.post('/api/auth/forgot-password', {
+        email,
+        origin: window.location.origin
+      });
     } catch (error) {
       throw error;
     }

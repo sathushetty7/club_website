@@ -623,6 +623,8 @@ function editMemberModal(memberId) {
   document.getElementById('member-form-dept').value = m.department || '';
   document.getElementById('member-form-year').value = m.year || '';
   document.getElementById('member-form-points').value = m.points || 0;
+  const pwdEl = document.getElementById('member-form-password');
+  if (pwdEl) pwdEl.value = '';
   openKinobiModal('member-modal');
 }
 
@@ -637,6 +639,8 @@ async function handleMemberFormSubmit(e) {
     year: document.getElementById('member-form-year').value.trim(),
     points: parseInt(document.getElementById('member-form-points').value || '10', 10)
   };
+  const newPwd = document.getElementById('member-form-password')?.value.trim();
+  if (newPwd) payload.password = newPwd;
 
   try {
     if (mid) {
