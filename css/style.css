@@ -1697,15 +1697,34 @@ html[data-theme="light"] .nav-pill-link.active {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  text-align: center;
   gap: 16px;
   font-size: 12px;
   color: var(--muted);
 }
 
-@media (min-width: 640px) {
+.footer-credits {
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
   .footer-inner {
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    text-align: left;
+  }
+  .footer-inner > :first-child {
+    justify-self: start;
+  }
+  .footer-inner > .footer-credits {
+    justify-self: center;
+    text-align: center;
+  }
+  .footer-inner > :last-child:not(.footer-credits) {
+    justify-self: end;
   }
 }
 
