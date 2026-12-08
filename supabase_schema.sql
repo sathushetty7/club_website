@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS public.users (
     password_hash TEXT NOT NULL,
     full_name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
-    team TEXT DEFAULT 'Tech' CHECK (team IN ('Tech', 'Design', 'MOC', 'None')),
+    team TEXT DEFAULT 'Tech' CHECK (team IN ('Tech', 'Design', 'MOC', 'POC', 'None')),
     department TEXT DEFAULT '',
     year TEXT DEFAULT '2nd Year',
     phone TEXT DEFAULT '',

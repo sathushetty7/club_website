@@ -561,6 +561,7 @@ function renderMembersTable(members) {
             <option value="Tech" ${m.team === 'Tech' ? 'selected' : ''}>Tech</option>
             <option value="Design" ${m.team === 'Design' ? 'selected' : ''}>Design</option>
             <option value="MOC" ${m.team === 'MOC' ? 'selected' : ''}>MOC</option>
+            <option value="POC" ${m.team === 'POC' ? 'selected' : ''}>POC</option>
           </select>
         </td>
         <td>
@@ -682,9 +683,13 @@ async function updateMemberRole(memberId, newRole) {
 async function updateMemberTeam(memberId, newTeam) {
   try {
     await API.patch(`/api/admin/members/${memberId}/team`, { team: newTeam });
+    const item = cachedMembers.find(m => m.id === memberId);
+    if (item) item.team = newTeam;
     API.toast(`Team assigned to ${newTeam}`, 'success');
+    loadMembers();
   } catch (err) {
     API.toast('Failed to update team: ' + err.message, 'error');
+    loadMembers();
   }
 }
 

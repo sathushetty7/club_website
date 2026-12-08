@@ -387,6 +387,49 @@ class EventUpdate(BaseModel):
     registration_link: Optional[str] = None
 
 _REG_URL_RE = re.compile(r"(?:\|\s*)?Registration Link:\s*(https?://[^\s|]+)", re.IGNORECASE)
+_TEAM_MARKER_RE = re.compile(r"(?:\s*\|\s*)?\[TEAM:(POC)\]", re.IGNORECASE)
+
+def _resolve_user_team(u: dict) -> dict:
+    if not isinstance(u, dict):
+        return u
+    bio = u.get("bio") or ""
+    m = _TEAM_MARKER_RE.search(bio)
+    if m:
+        u["team"] = m.group(1).upper()
+        u["bio"] = _TEAM_MARKER_RE.sub("", bio).strip(" |").strip()
+    return u
+
+def _merge_user_bio_team(bio: Optional[str], team: Optional[str]) -> str:
+    clean_bio = _TEAM_MARKER_RE.sub("", bio or "").strip(" |").strip()
+    if (team or "").upper() == "POC":
+        return f"{clean_bio} | [TEAM:POC]".lstrip(" |")
+    return clean_bio
+
+def _supa_update_user_safe(user_id: str, patch_data: Dict[str, Any], existing_bio: str = "", preserve_poc: bool = False):
+    payload = dict(patch_data)
+    target_team = payload.get("team")
+    if "bio" in payload:
+        base_bio = payload["bio"]
+    else:
+        base_bio = existing_bio
+
+    if target_team is not None:
+        if target_team.upper() == "POC":
+            payload["team"] = "POC"
+            payload["bio"] = _TEAM_MARKER_RE.sub("", base_bio or "").strip(" |").strip()
+            res = supadb.update("users", {"id": f"eq.{user_id}"}, payload)
+            if res is None:
+                fallback_payload = dict(payload)
+                fallback_payload["team"] = "MOC"
+                fallback_payload["bio"] = _merge_user_bio_team(base_bio, "POC")
+                return supadb.update("users", {"id": f"eq.{user_id}"}, fallback_payload)
+            return res
+        else:
+            payload["bio"] = _merge_user_bio_team(base_bio, target_team)
+    elif preserve_poc and "bio" in payload:
+        payload["bio"] = _merge_user_bio_team(base_bio, "POC")
+
+    return supadb.update("users", {"id": f"eq.{user_id}"}, payload)
 
 def _merge_event_instructions(instructions: Optional[str], registration_link: Optional[str]) -> str:
     clean_instr = _REG_URL_RE.sub("", instructions or "").strip(" |").strip()
@@ -504,6 +547,7 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
     if supadb.is_ready():
         cloud_user = supadb.select_one("users", {"id": f"eq.{user_id}"})
         if cloud_user:
+            _resolve_user_team(cloud_user)
             if (cloud_user.get("email") or "").lower() == "analytix63@gmail.com":
                 cloud_user["role"] = "admin"
             return cloud_user
@@ -514,7 +558,7 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
         cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
         row = cursor.fetchone()
         if row:
-            user = dict(row)
+            user = _resolve_user_team(dict(row))
             if (user.get("email") or "").lower() == "analytix63@gmail.com":
                 user["role"] = "admin"
             return user
@@ -740,7 +784,7 @@ def api_login(req: UserLogin):
         if not user_row or not verify_password(req.password, user_row.get("password_hash", "")):
             raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-        user = dict(user_row)
+        user = _resolve_user_team(dict(user_row))
         if (user.get("email") or "").lower() == "analytix63@gmail.com":
             user["role"] = "admin"
         user.pop("password_hash", None)
@@ -1518,6 +1562,7 @@ def api_admin_members(
             team_filter = (team or "").strip().lower()
             filtered = []
             for u in users:
+                _resolve_user_team(u)
                 if term and not (
                     term in (u.get("full_name") or "").lower()
                     or term in (u.get("email") or "").lower()
@@ -1567,11 +1612,11 @@ def api_admin_create_member(m: MemberCreate, admin: dict = Depends(get_current_a
         mid = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
         pwd_hash = hash_password(m.password or "analytix2026")
-        team_val = m.team if m.team in ("Tech", "Design", "MOC", "None") else "Tech"
+        team_val = m.team if m.team in ("Tech", "Design", "MOC", "POC", "None") else "Tech"
         role_val = m.role if m.role in ("admin", "member") else "member"
 
         if supadb.is_ready():
-            supadb.insert("users", {
+            supa_row = {
                 "id": mid,
                 "email": clean_email,
                 "password_hash": pwd_hash,
@@ -1586,7 +1631,11 @@ def api_admin_create_member(m: MemberCreate, admin: dict = Depends(get_current_a
                 "profile_photo": "",
                 "points": m.points if m.points is not None else 10,
                 "created_at": now,
-            })
+            }
+            if supadb.insert("users", supa_row) is None and team_val == "POC":
+                supa_row["team"] = "MOC"
+                supa_row["bio"] = _merge_user_bio_team(m.bio, "POC")
+                supadb.insert("users", supa_row)
 
         c.execute("""
             INSERT INTO users (id, email, password_hash, full_name, role, team, department, year, phone, skills, bio, points, created_at)
@@ -1609,7 +1658,13 @@ def api_admin_update_member(member_id: str, m: MemberUpdate, admin: dict = Depen
         existing = supadb.select_one("users", {"id": f"eq.{member_id}"})
         if existing:
             if patch_data:
-                supadb.update("users", {"id": f"eq.{member_id}"}, patch_data)
+                was_poc = _resolve_user_team(dict(existing)).get("team") == "POC"
+                _supa_update_user_safe(
+                    member_id,
+                    patch_data,
+                    existing_bio=existing.get("bio") or "",
+                    preserve_poc=was_poc and "team" not in patch_data,
+                )
             with get_db() as conn:
                 c = conn.cursor()
                 if patch_data:
@@ -1691,7 +1746,11 @@ def api_admin_update_role(member_id: str, req: UserRoleUpdate, admin: dict = Dep
 @app.patch("/api/admin/members/{member_id}/team")
 def api_admin_update_team(member_id: str, req: UserTeamUpdate, admin: dict = Depends(get_current_admin)):
     if supadb.is_ready():
-        supadb.update("users", {"id": f"eq.{member_id}"}, {"team": req.team})
+        existing = supadb.select_one("users", {"id": f"eq.{member_id}"})
+        existing_bio = existing.get("bio", "") if existing else ""
+        res = _supa_update_user_safe(member_id, {"team": req.team}, existing_bio=existing_bio)
+        if res is None:
+            raise HTTPException(status_code=500, detail=f"Failed to update team to {req.team}")
 
     with get_db() as conn:
         c = conn.cursor()
@@ -1836,6 +1895,7 @@ def api_member_overview(user: dict = Depends(get_current_user)):
     if supadb.is_ready():
         profile = supadb.select_one("users", {"id": f"eq.{user['id']}"})
         if profile:
+            _resolve_user_team(profile)
             profile.pop("password_hash", None)
             all_users = supadb.select("users", {"select": "id,points,role"}) or []
             pts = int(profile.get("points") or 0)
@@ -1915,8 +1975,17 @@ def api_member_overview(user: dict = Depends(get_current_user)):
 @app.put("/api/members/me")
 def api_update_own_profile(body: MemberSelfUpdate, user: dict = Depends(get_current_user)):
     patch_data = {k: v for k, v in body.dict(exclude_unset=True).items() if v is not None}
-    if supadb.is_ready() and patch_data:
-        supadb.update("users", {"id": f"eq.{user['id']}"}, patch_data)
+    supa_ready = supadb.is_ready()
+    if supa_ready and patch_data:
+        existing = supadb.select_one("users", {"id": f"eq.{user['id']}"})
+        existing_bio = existing.get("bio", "") if existing else (user.get("bio") or "")
+        was_poc = (user.get("team") == "POC") or bool(_TEAM_MARKER_RE.search(existing_bio))
+        _supa_update_user_safe(
+            user["id"],
+            patch_data,
+            existing_bio=existing_bio,
+            preserve_poc=was_poc and "team" not in patch_data,
+        )
 
     with get_db() as conn:
         c = conn.cursor()
@@ -1931,12 +2000,13 @@ def api_update_own_profile(body: MemberSelfUpdate, user: dict = Depends(get_curr
             c.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", params)
             conn.commit()
 
-        c.execute("SELECT * FROM users WHERE id = ?", (user["id"],))
-        row = c.fetchone()
-        if row:
-            updated = dict(row)
+        if supa_ready:
+            cloud = supadb.select_one("users", {"id": f"eq.{user['id']}"})
+            updated = _resolve_user_team(cloud) if cloud else _resolve_user_team({**user, **patch_data})
         else:
-            updated = {**user, **patch_data}
+            c.execute("SELECT * FROM users WHERE id = ?", (user["id"],))
+            row = c.fetchone()
+            updated = _resolve_user_team(dict(row)) if row else _resolve_user_team({**user, **patch_data})
         updated.pop("password_hash", None)
         return updated
 
@@ -1952,8 +2022,9 @@ def api_get_teams():
             c.execute("SELECT id, full_name, profile_photo, department, year, skills, bio, role, team FROM users")
             rows = [dict(r) for r in c.fetchall()]
 
-    teams = {"tech": [], "design": [], "moc": []}
+    teams = {"tech": [], "design": [], "moc": [], "poc": []}
     for u in rows:
+        _resolve_user_team(u)
         if u.get("role") == "admin":
             continue
         t = (u.get("team") or "tech").lower()
@@ -1968,13 +2039,14 @@ def api_get_teams():
 def api_get_leaderboard():
     if supadb.is_ready():
         users = supadb.select("users", {
-            "select": "id,full_name,team,department,points,profile_photo,role",
+            "select": "id,full_name,team,bio,department,points,profile_photo,role",
             "order": "points.desc"
         })
         if users is not None:
             rows = []
             idx = 1
             for u in users:
+                _resolve_user_team(u)
                 if u.get("role") != "admin":
                     rows.append({
                         "member_id": u["id"],

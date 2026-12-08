@@ -49,7 +49,7 @@ def sync_data() -> bool:
         c.execute(f"SELECT * FROM {table}")
         rows = [dict(row) for row in c.fetchall()]
         for r in rows:
-            if table == "users" and r.get("team") not in ("Tech", "Design", "MOC", "None"):
+            if table == "users" and r.get("team") not in ("Tech", "Design", "MOC", "POC", "None"):
                 r["team"] = "Tech"
             if table == "hackathons":
                 mode = (r.get("mode") or "hybrid").lower()
