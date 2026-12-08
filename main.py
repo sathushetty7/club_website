@@ -570,7 +570,7 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
                 "email": (jwt_profile.get("email") or "").lower(),
                 "password_hash": "",
                 "full_name": jwt_profile.get("full_name", "Member"),
-                "role": "admin" if (jwt_profile.get("email") or "").lower() == "analytix63@gmail.com" else "member",
+                "role": "admin" if ((jwt_profile.get("email") or "").lower() == "analytix63@gmail.com" or jwt_profile.get("role") == "admin") else "member",
                 "team": jwt_profile.get("team", "Tech") or "Tech",
                 "department": jwt_profile.get("department", "") or "",
                 "year": jwt_profile.get("year", "2nd Year") or "2nd Year",
@@ -1725,12 +1725,18 @@ def api_admin_delete_member(member_id: str, admin: dict = Depends(get_current_ad
 
 @app.patch("/api/admin/members/{member_id}/role")
 def api_admin_update_role(member_id: str, req: UserRoleUpdate, admin: dict = Depends(get_current_admin)):
+    if req.role not in ("admin", "member"):
+        raise HTTPException(status_code=400, detail="Role must be 'admin' or 'member'")
     name = "Member"
     if supadb.is_ready():
         existing = supadb.select_one("users", {"id": f"eq.{member_id}"})
         if existing:
             name = existing.get("full_name", "Member")
-        supadb.update("users", {"id": f"eq.{member_id}"}, {"role": req.role})
+            if (existing.get("email") or "").lower() == "analytix63@gmail.com" and req.role != "admin":
+                raise HTTPException(status_code=400, detail="Primary admin role cannot be revoked.")
+        res = supadb.update("users", {"id": f"eq.{member_id}"}, {"role": req.role})
+        if res is None:
+            raise HTTPException(status_code=500, detail="Failed to update member role in database.")
 
     with get_db() as conn:
         c = conn.cursor()

@@ -9,10 +9,22 @@ let currentMember = null;
 let activeMemberTab = 'overview';
 let lastMemberSyncAt = 0;
 
-function refreshActiveMemberTab(force = false) {
+async function refreshActiveMemberTab(force = false) {
   const now = Date.now();
   if (!force && now - lastMemberSyncAt < 4000) return;
   lastMemberSyncAt = now;
+
+  try {
+    const freshUser = await API.get('/api/auth/me');
+    if (freshUser) {
+      API.setUser(freshUser);
+      if (freshUser.role === 'admin') {
+        window.location.replace('admin-dashboard.html');
+        return;
+      }
+      currentMember = freshUser;
+    }
+  } catch (e) { }
 
   if (activeMemberTab === 'overview') loadMemberDashboard();
   else if (activeMemberTab === 'events') loadMemberEvents();
@@ -25,6 +37,10 @@ function refreshActiveMemberTab(force = false) {
 document.addEventListener('DOMContentLoaded', async () => {
   currentMember = await Auth.requireAuth();
   if (!currentMember) return;
+  if (currentMember.role === 'admin') {
+    window.location.replace('admin-dashboard.html');
+    return;
+  }
 
   setupMemberNavigation();
   loadMemberDashboard();

@@ -45,10 +45,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Keep live website synced with admin portal updates when returning to tab or every 30s
   let lastPublicSync = Date.now();
-  const triggerPublicSync = (force = false) => {
+  const triggerPublicSync = async (force = false) => {
     const now = Date.now();
     if (!force && now - lastPublicSync < 5000) return;
     lastPublicSync = now;
+    if (API.getToken()) {
+      try {
+        currentUser = await API.get('/api/auth/me');
+        API.setUser(currentUser);
+        if (window.Auth && typeof Auth.updateNavbarUser === 'function') {
+          Auth.updateNavbarUser(currentUser);
+        }
+      } catch (e) { }
+    }
     loadActivePublicPage();
   };
   document.addEventListener('visibilitychange', () => {

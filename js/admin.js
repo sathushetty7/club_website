@@ -43,10 +43,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     console.warn('Default tab load warning:', err);
   }
 
-  // 4. Auto-refresh live directory/overview views every 20s so new signups appear automatically
-  setInterval(() => {
+  // 4. Auto-refresh live directory/overview views every 20s and sync current role
+  setInterval(async () => {
     if (document.hidden) return;
     if (document.querySelector('.kinobi-modal-backdrop.active') || document.querySelector('.dot-dropdown.open')) return;
+    try {
+      const freshAdmin = await API.get('/api/auth/me');
+      API.setUser(freshAdmin);
+      if (freshAdmin.role !== 'admin') {
+        window.location.replace('member-dashboard.html');
+        return;
+      }
+      currentAdmin = freshAdmin;
+    } catch (e) { }
     if (activeKinobiTab === 'members') loadMembers();
     else if (activeKinobiTab === 'overview') loadOverview();
     else if (activeKinobiTab === 'applications') loadRegistrations();
