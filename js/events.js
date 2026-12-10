@@ -32,6 +32,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       loadPublicEvents(currentUser);
     } else if (path.includes('hackathons.html') || path.endsWith('/hackathons')) {
       loadPublicHackathons(currentUser);
+    } else if (path.includes('team.html') || path.endsWith('/team')) {
+      loadTeamPage();
     } else if (path.includes('announcements.html') || path.endsWith('/announcements')) {
       loadPublicAnnouncements();
     } else if (path.includes('leaderboard.html') || path.endsWith('/leaderboard')) {
@@ -666,4 +668,127 @@ async function loadLeaderboardPage() {
   } catch (e) {
     console.error('Leaderboard page error:', e);
   }
+}
+
+/**
+ * Club Team Directory Page
+ */
+let cachedTeamsPayload = null;
+let activeTeamFilter = 'all';
+
+function setTeamFilter(filterKey, btnEl) {
+  activeTeamFilter = filterKey || 'all';
+  document.querySelectorAll('.team-filter-pill').forEach(btn => btn.classList.remove('active'));
+  if (btnEl) {
+    btnEl.classList.add('active');
+  } else {
+    const target = document.querySelector(`.team-filter-pill[data-team-filter="${activeTeamFilter}"]`);
+    if (target) target.classList.add('active');
+  }
+  if (cachedTeamsPayload) {
+    renderTeamDirectory(cachedTeamsPayload);
+  }
+}
+
+async function loadTeamPage() {
+  const container = document.getElementById('team-directory-container');
+  if (!container) return;
+
+  try {
+    const teams = await API.get('/api/members/teams');
+    cachedTeamsPayload = teams || { poc: [], tech: [], design: [], moc: [] };
+    renderTeamDirectory(cachedTeamsPayload);
+  } catch (err) {
+    container.innerHTML = `
+      <div class="state-box" style="border-color: rgba(239, 68, 68, 0.3);">
+        <p style="color: #F87171; font-weight: 700; margin-bottom: 8px;">Failed to load team directory.</p>
+        <p style="color: var(--text-secondary); font-size: 13px;">${API.escapeHtml(err.message)}</p>
+      </div>
+    `;
+  }
+}
+
+function renderTeamDirectory(teams) {
+  const container = document.getElementById('team-directory-container');
+  if (!container) return;
+
+  const sections = [
+    { key: 'poc', title: 'Points of Contact (POC)', icon: '🛡️', badge: 'Club Leads & Coordinators', desc: 'Student leads managing events, coordination, and club operations.' },
+    { key: 'tech', title: 'Tech Team', icon: '⚙️', badge: 'Engineering & AI/ML', desc: 'Software engineers, ML practitioners, and data architects building club projects.' },
+    { key: 'design', title: 'Design Team', icon: '🎨', badge: 'UI/UX & Visuals', desc: 'Designers crafting posters, event branding, and interactive product interfaces.' },
+    { key: 'moc', title: 'MOC Team', icon: '📢', badge: 'Media, Ops & Content', desc: 'Organizers handling stage hosting, outreach, logistics, and storytelling.' }
+  ];
+
+  const visibleSections = sections.filter(s => {
+    const list = teams[s.key] || [];
+    if (activeTeamFilter !== 'all') return s.key === activeTeamFilter;
+    return list.length > 0;
+  });
+
+  if (!visibleSections.length) {
+    container.innerHTML = `
+      <div class="state-box">
+        <div class="state-icon">👥</div>
+        <h3 style="margin-bottom: 8px; color: #FFFFFF;">No Team Members Listed Yet</h3>
+        <p style="color: var(--text-secondary); max-width: 480px; margin: 0 auto 18px;">
+          Members assigned to POC, Tech, Design, and MOC verticals will appear here automatically.
+        </p>
+        <a href="register.html" class="btn-sm-primary">Join Analytix Club →</a>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = visibleSections.map(sec => {
+    const members = teams[sec.key] || [];
+    const cardsHtml = members.length
+      ? members.map(m => {
+          const cleanName = API.escapeHtml(m.full_name || 'Club Member');
+          const cleanDept = API.escapeHtml(m.department || '');
+          const cleanYear = API.escapeHtml(m.year || '');
+          const metaLine = [cleanDept, cleanYear].filter(Boolean).join(' · ') || sec.badge;
+          const cleanBio = API.escapeHtml(m.bio || '');
+          const photo = API.sanitizeUrl(m.profile_photo);
+          const initial = (m.full_name || 'A').charAt(0).toUpperCase();
+          const skills = (m.skills || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 4);
+
+          return `
+            <article class="team-member-card">
+              <div class="team-member-top">
+                <div class="team-member-avatar">
+                  ${photo
+                    ? `<img src="${photo}" alt="${cleanName}" onerror="this.onerror=null;this.parentElement.textContent='${initial}';">`
+                    : initial
+                  }
+                </div>
+                <div>
+                  <h3 class="team-member-name">${cleanName}</h3>
+                  <div class="team-member-meta">${metaLine}</div>
+                </div>
+              </div>
+              ${cleanBio ? `<p class="team-member-bio">${cleanBio}</p>` : ''}
+              <div class="team-skills-row">
+                <span class="skill-tag" style="color: var(--cosmic-gold); border-color: rgba(193, 139, 73, 0.35);">${API.escapeHtml((m.team || sec.key).toUpperCase())}</span>
+                ${skills.map(sk => `<span class="skill-tag">${API.escapeHtml(sk)}</span>`).join('')}
+              </div>
+            </article>
+          `;
+        }).join('')
+      : `<div class="state-box" style="grid-column: 1/-1;">No members assigned to ${API.escapeHtml(sec.title)} yet.</div>`;
+
+    return `
+      <section class="team-section-group">
+        <div class="team-section-header">
+          <div>
+            <h2 class="team-section-title"><span>${sec.icon}</span><span>${API.escapeHtml(sec.title)}</span></h2>
+            <p style="font-size: 12.5px; color: var(--muted); margin-top: 2px;">${API.escapeHtml(sec.desc)}</p>
+          </div>
+          <span class="team-count-badge">${members.length} ${members.length === 1 ? 'Member' : 'Members'}</span>
+        </div>
+        <div class="team-members-grid">
+          ${cardsHtml}
+        </div>
+      </section>
+    `;
+  }).join('');
 }

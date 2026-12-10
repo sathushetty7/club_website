@@ -2020,18 +2020,19 @@ def api_update_own_profile(body: MemberSelfUpdate, user: dict = Depends(get_curr
 def api_get_teams():
     rows = None
     if supadb.is_ready():
-        rows = supadb.select("users", {"select": "id,full_name,profile_photo,department,year,skills,bio,role,team"})
+        rows = supadb.select("users", {"select": "id,email,full_name,profile_photo,department,year,skills,bio,role,team"})
 
     if rows is None:
         with get_db() as conn:
             c = conn.cursor()
-            c.execute("SELECT id, full_name, profile_photo, department, year, skills, bio, role, team FROM users")
+            c.execute("SELECT id, email, full_name, profile_photo, department, year, skills, bio, role, team FROM users")
             rows = [dict(r) for r in c.fetchall()]
 
     teams = {"tech": [], "design": [], "moc": [], "poc": []}
     for u in rows:
         _resolve_user_team(u)
-        if u.get("role") == "admin":
+        email_lower = (u.pop("email", "") or "").lower()
+        if email_lower == "analytix63@gmail.com":
             continue
         t = (u.get("team") or "tech").lower()
         if t in teams:

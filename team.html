@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Team | Analytix Club</title>
+  <meta name="description" content="Meet the Analytix Club Team across POC Leads, Tech, Design, and MOC verticals for the 2026-27 academic term.">
+  <link rel="icon" type="image/png" href="assets/analytix-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Sticky Pill Header -->
+  <header class="header-wrapper">
+    <div class="header-container">
+      <div class="header-pill">
+        <a href="index.html" class="brand-link" aria-label="Analytix Club Home">
+          <img src="assets/analytix-logo.png" alt="Analytix Club" class="brand-logo-img">
+        </a>
+
+        <!-- Center Segmented Pill Nav -->
+        <nav class="nav-center-pill" aria-label="Primary navigation">
+          <a href="index.html" class="nav-pill-link">HOME</a>
+          <a href="events.html" class="nav-pill-link">EVENTS</a>
+          <a href="hackathons.html" class="nav-pill-link">HACKATHONS</a>
+          <a href="team.html" class="nav-pill-link active">TEAM</a>
+          <a href="leaderboard.html" class="nav-pill-link">LEADERBOARD</a>
+          <a href="announcements.html" class="nav-pill-link">BULLETINS</a>
+        </nav>
+
+        <div class="header-right">
+          <div class="header-auth-pills" id="nav-auth-actions">
+            <a href="login.html" class="btn-sm-outline">Sign In</a>
+            <a href="register.html" class="nav-cta-glow">JOIN CLUB ↗</a>
+          </div>
+
+          <button type="button"
+                  aria-label="Open navigation menu"
+                  aria-expanded="false"
+                  aria-controls="nav-dropdown"
+                  class="nav-toggle-btn"
+                  id="nav-toggle-btn">
+            <span class="nav-toggle-icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="12" x2="20" y2="12"></line>
+                <line x1="4" y1="6" x2="20" y2="6"></line>
+                <line x1="4" y1="18" x2="20" y2="18"></line>
+              </svg>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Dropdown -->
+      <nav id="nav-dropdown" class="nav-dropdown" aria-label="Main navigation">
+        <a href="index.html" class="nav-dropdown-item">
+          <span>🏠</span> Home
+        </a>
+        <a href="index.html#about" class="nav-dropdown-item">
+          <span>ℹ️</span> About Analytix
+        </a>
+        <a href="team.html" class="nav-dropdown-item active">
+          <span>👥</span> Club Team
+        </a>
+        <a href="events.html" class="nav-dropdown-item">
+          <span>📅</span> Events &amp; Workshops
+        </a>
+        <a href="hackathons.html" class="nav-dropdown-item">
+          <span>🚀</span> Hackathons
+        </a>
+        <a href="announcements.html" class="nav-dropdown-item">
+          <span>📢</span> Announcements
+        </a>
+        <a href="leaderboard.html" class="nav-dropdown-item">
+          <span>🏆</span> Merit Leaderboard
+        </a>
+        <div class="nav-dropdown-divider"></div>
+        <a href="login.html" class="nav-dropdown-item">
+          <span>🔑</span> Sign In
+        </a>
+        <a href="register.html" class="nav-dropdown-item" style="color: var(--accent-secondary); font-weight: 700;">
+          <span>⚡</span> Join Club (2026–27)
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Page Main Container -->
+  <main class="container" style="padding-top: 20px; padding-bottom: 56px;">
+
+    <!-- Back Link -->
+    <div class="content-max-w" style="margin-bottom: 16px;">
+      <a href="index.html" class="btn-sm-outline" style="border: none; padding-left: 0; gap: 8px; color: var(--muted);">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m12 19-7-7 7-7"></path>
+          <path d="M19 12H5"></path>
+        </svg>
+        <span>Back to homepage</span>
+      </a>
+    </div>
+
+    <div class="content-max-w">
+      <!-- Page Header Card -->
+      <header class="hero-card" style="min-height: auto; padding: 40px 32px; text-align: left; align-items: flex-start; margin-bottom: 24px;">
+        <div aria-hidden="true" class="hero-grid-pattern"></div>
+        <div class="hero-content" style="align-items: flex-start; text-align: left; max-width: 100%;">
+          <p class="hero-eyebrow" style="margin-bottom: 8px;">CLUB VERTICALS &amp; POC LEADS · 2026–27</p>
+          <h1 class="hero-title" style="font-size: clamp(1.8rem, 4vw, 2.8rem); line-height: 1.1;">
+            Analytix Club Team
+          </h1>
+          <p class="section-subtext" style="margin-top: 8px; font-size: 14px; max-width: 620px;">
+            Meet our Points of Contact (POC), Tech builders, Design creatives, and MOC organizers driving bootcamps, hackathons, and campus tech culture.
+          </p>
+          <div class="team-filter-bar" id="team-filter-bar">
+            <button type="button" class="team-filter-pill active" data-team-filter="all" onclick="setTeamFilter('all', this)">All Teams</button>
+            <button type="button" class="team-filter-pill" data-team-filter="poc" onclick="setTeamFilter('poc', this)">POC</button>
+            <button type="button" class="team-filter-pill" data-team-filter="tech" onclick="setTeamFilter('tech', this)">Tech</button>
+            <button type="button" class="team-filter-pill" data-team-filter="design" onclick="setTeamFilter('design', this)">Design</button>
+            <button type="button" class="team-filter-pill" data-team-filter="moc" onclick="setTeamFilter('moc', this)">MOC</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Dynamic Teams Container -->
+      <div id="team-directory-container">
+        <div class="state-box">
+          <div class="state-icon">⏳</div>
+          <p>Loading Analytix Club teams...</p>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer-wrapper">
+    <div class="container footer-inner">
+      <div style="display: flex; align-items: center; gap: 10px;"><img src="assets/analytix-logo.png" alt="Analytix Club" style="height: 34px; width: auto; object-fit: contain;"><span>&copy; 2026 Analytix Club · Data &amp; Analytics Club · 2026–27</span></div>
+
+      <div class="footer-credits">
+        <span>Made by <a href="https://github.com/sathushetty7" target="_blank" rel="noopener noreferrer" class="credit-author">Sathwik Shetty</a></span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <a href="https://www.instagram.com/analytixmvjce/" target="_blank" rel="noopener noreferrer" class="footer-social-btn" aria-label="Analytix Instagram">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="20" height="20" x="2" y="2" rx="5" ry="5"></rect>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+            <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"></line>
+          </svg>
+          <span>@analytixmvjce</span>
+        </a>
+
+        <button type="button"
+                id="theme-toggle-btn"
+                aria-label="Toggle visual theme"
+                title="Toggle visual theme"
+                class="nav-toggle-btn"
+                style="width: 34px; height: 34px;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/api.js"></script>
+  <script src="js/auth.js?v=2.2"></script>
+  <script src="js/events.js"></script>
+</body>
+</html>
